@@ -1,4 +1,5 @@
-<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.117.2/dist/umd/supabase.js"></script>
+</head><body>
 <title>GEC-CI Pro Hévéa</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap">
@@ -2943,6 +2944,145 @@ const IL = (() => {
   return (k) => (lib[k] || lib.tableau)();
 })();
 </script>
+<script>/* GEC-CI Pro Hévéa · caoutchouc naturel — connexion Supabase (tables palm_*, filière hevea) : authentification, groupes, registres partagés en temps réel */
+window.__SUPA = (() => {
+  const URL_ = 'https://hcifrfhaqutswjxmvpgw.supabase.co';
+  const KEY = 'sb_publishable_i5nIqhAL6QGdOmMcOpW1Ww_5WFxSQXd';
+  const A = window.__ASSETS;
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  let client = null, ctx = { user: null, group: null, role: null, groups: [] };
+  const root = () => document.getElementById('app');
+
+  /* ---------- écran de connexion ---------- */
+  function shell(inner) {
+    root().innerHTML = `<div class="auth-wrap"><div class="auth-card"><div class="auth-brand"><img src="${A.logoVLight}" alt="GEC-CI"></div><div class="auth-body">${inner}</div></div>
+      <p class="auth-foot">GEC-CI Pro · Hévéa · caoutchouc naturel · Groupe Expertise Consulting-CI · +225 05 55 49 45 94<br>GEC-CI prépare, l’organisme certificateur décide.</p></div>`;
+  }
+  function msg(t, bad) { const el = document.getElementById('auth-msg'); if (el) { el.textContent = t; el.className = 'auth-msg' + (bad ? ' bad' : ''); el.hidden = !t; } }
+  function loginView(resolve) {
+    shell(`<h1>Connexion à la plateforme</h1><p class="muted">Traçabilité, preuves de légalité et règlement européen · hévéa</p>
+      <form id="auth-form" class="form" style="grid-template-columns:1fr">
+        <label>Adresse e-mail<input class="inp" type="email" id="au-email" autocomplete="email" required></label>
+        <label>Mot de passe<input class="inp" type="password" id="au-pass" autocomplete="current-password" minlength="8" required></label>
+        <div id="auth-msg" class="auth-msg" hidden></div>
+        <button class="btn primary" type="submit" id="au-login">Se connecter</button>
+        <button class="btn" type="button" id="au-signup">Créer un compte</button>
+        <button class="btn ghost small" type="button" id="au-reset">Mot de passe oublié</button>
+      </form>`);
+    const f = document.getElementById('auth-form');
+    const vals = () => ({ email: document.getElementById('au-email').value.trim(), password: document.getElementById('au-pass').value });
+    f.addEventListener('submit', async (e) => { e.preventDefault(); const v = vals(); msg('Connexion…');
+      const { error } = await client.auth.signInWithPassword(v);
+      if (error) msg(/confirm/i.test(error.message) ? 'Adresse non confirmée : ouvrez le lien reçu par e-mail, puis reconnectez-vous.' : 'E-mail ou mot de passe incorrect.', true); else afterLogin(resolve); });
+    document.getElementById('au-signup').onclick = async () => { const v = vals(); if (!v.email || v.password.length < 8) return msg('Saisissez votre e-mail et un mot de passe d’au moins 8 caractères.', true);
+      msg('Création du compte…');
+      const opts = /^https?:/.test(location.protocol) ? { emailRedirectTo: location.href.split('#')[0] } : {};
+      const { data, error } = await client.auth.signUp({ email: v.email, password: v.password, options: opts });
+      if (error) return msg(/registered/i.test(error.message) ? 'Ce compte existe déjà : connectez-vous.' : /rate/i.test(error.message) ? 'Trop de créations de compte en peu de temps : réessayez dans une heure.' : 'Création impossible : ' + error.message, true);
+      if (data.session) afterLogin(resolve); else msg('Compte créé. Ouvrez le lien de confirmation reçu par e-mail, puis revenez vous connecter ici.'); };
+    document.getElementById('au-reset').onclick = async () => { const v = vals(); if (!v.email) return msg('Saisissez d’abord votre e-mail.', true);
+      const opts = /^https?:/.test(location.protocol) ? { redirectTo: location.href.split('#')[0] } : {};
+      const { error } = await client.auth.resetPasswordForEmail(v.email, opts); msg(error ? 'Envoi impossible pour le moment.' : 'Si ce compte existe, un e-mail de réinitialisation vient d’être envoyé.', !!error); };
+  }
+  async function loadGroups() {
+    const { data, error } = await client.from('palm_members').select('group_id, role, actif, palm_groups!inner(nom, filiere)').eq('user_id', ctx.user.id).eq('actif', true).eq('palm_groups.filiere', 'hevea');
+    if (error) throw error; ctx.groups = (data || []).map(r => ({ id: r.group_id, role: r.role, nom: r.palm_groups?.nom || 'Groupe' })); return ctx.groups;
+  }
+  function groupView(resolve) {
+    const gs = ctx.groups;
+    shell(`<h1>Choisir un groupe</h1><p class="muted">Connecté : ${esc(ctx.user.email)}</p>
+      ${gs.length ? `<div class="list">${gs.map(g => `<button class="btn grp-pick" data-id="${g.id}" style="justify-content:space-between;width:100%"><span>${esc(g.nom)}</span><span class="chip ${g.role === 'admin' ? 'gold' : g.role === 'editeur' ? 'info' : ''}">${{ admin: 'Administrateur', editeur: 'Éditeur', lecteur: 'Lecteur' }[g.role]}</span></button>`).join('')}</div>` : `<div class="card" style="background:var(--surface2)"><b>Vous n’êtes membre d’aucun groupe.</b><p class="note">Pour rejoindre un groupe existant, donnez votre e-mail (${esc(ctx.user.email)}) à son administrateur : il vous ajoute depuis la page « Équipe et journal ».</p></div>`}
+      <form id="grp-form" class="form" style="grid-template-columns:1fr;margin-top:16px"><label>Créer un nouveau groupe (coopérative ou structure accompagnée)<input class="inp" id="grp-nom" placeholder="ex. SCOOPS des planteurs d’hévéa de Gagnoa" minlength="2" required></label>
+      <div id="auth-msg" class="auth-msg" hidden></div><button class="btn primary" type="submit">Créer le groupe</button></form>
+      <button class="btn ghost small" id="au-out" style="margin-top:10px">Se déconnecter</button>`);
+    document.querySelectorAll('.grp-pick').forEach(b => b.onclick = () => openGroup(gs.find(g => g.id === b.dataset.id), resolve));
+    document.getElementById('grp-form').onsubmit = async (e) => { e.preventDefault(); const nom = document.getElementById('grp-nom').value.trim(); msg('Création…');
+      const { data, error } = await client.rpc('palm_create_group', { p_filiere: 'hevea', p_nom: nom }); if (error) return msg('Création impossible : ' + error.message, true);
+      await loadGroups(); openGroup(ctx.groups.find(g => g.id === data) || { id: data, nom, role: 'admin' }, resolve); };
+    document.getElementById('au-out').onclick = () => logout();
+  }
+  async function afterLogin(resolve) {
+    const { data } = await client.auth.getUser(); ctx.user = data.user;
+    try { await loadGroups(); } catch (e) { shell(`<h1>Connexion à la base impossible</h1><p>${esc(e.message || e)}</p><button class="btn" onclick="location.reload()">Réessayer</button>`); return; }
+    let last = null; try { last = localStorage.getItem('gecci-hevea-group'); } catch (e) { }
+    const g = ctx.groups.find(x => x.id === last) || (ctx.groups.length === 1 ? ctx.groups[0] : null);
+    if (g) openGroup(g, resolve); else groupView(resolve);
+  }
+  async function openGroup(g, resolve) {
+    ctx.group = g; ctx.role = g.role; try { localStorage.setItem('gecci-hevea-group', g.id); } catch (e) { }
+    root().innerHTML = '<div style="padding:40px;font-family:Poppins,system-ui">Chargement des registres du groupe…</div>';
+    const db = await makeDb(g.id);
+    resolve({ db, ctx, client, logout, switchGroup });
+  }
+  async function logout() { try { localStorage.removeItem('gecci-hevea-group'); } catch (e) { } await client.auth.signOut(); location.reload(); }
+  function switchGroup() { try { localStorage.removeItem('gecci-hevea-group'); } catch (e) { } location.reload(); }
+
+  /* ---------- adaptateur : même interface que la base de l'artefact ---------- */
+  async function makeDb(gid) {
+    const store = {}; // collection -> Map(id -> data)
+    const listeners = {}; // collection -> Set(fn)
+    const docListeners = {}; // 'col/id' -> Set(fn)
+    const get = (c) => (store[c] = store[c] || new Map());
+    const live = (d) => d && !d._annule;
+    const emit = (c) => {
+      const docs = [...get(c).entries()].filter(([, d]) => live(d)).map(([id, d]) => ({ id, exists: true, data: () => d }));
+      (listeners[c] || new Set()).forEach(fn => fn({ docs, size: docs.length, empty: !docs.length }));
+      Object.keys(docListeners).filter(k => k.startsWith(c + '/')).forEach(k => { const id = k.slice(c.length + 1); const d = get(c).get(id); docListeners[k].forEach(fn => fn({ id, exists: live(d), data: () => live(d) ? d : undefined })); });
+    };
+    // chargement initial (par pages de 1000)
+    let lastSync = '1970-01-01T00:00:00Z';
+    const absorb = (rows) => { const touched = new Set(); rows.forEach(r => { get(r.collection).set(r.id, r.data); touched.add(r.collection); if (r.updated_at > lastSync) lastSync = r.updated_at; }); return touched; };
+    for (let from = 0; ; from += 1000) {
+      const { data, error } = await client.from('palm_docs').select('collection,id,data,updated_at').eq('group_id', gid).order('updated_at').range(from, from + 999);
+      if (error) throw error; absorb(data); if (data.length < 1000) break;
+    }
+    // temps réel, avec relève périodique si la connexion temps réel est bloquée par le réseau
+    let rtOk = false;
+    client.channel('palm-hevea-' + gid).on('postgres_changes', { event: '*', schema: 'public', table: 'palm_docs', filter: 'group_id=eq.' + gid }, (p) => {
+      const r = p.new && p.new.collection ? p.new : p.old; if (!r || !r.collection) return;
+      if (p.eventType === 'DELETE') get(r.collection).delete(r.id); else { get(r.collection).set(r.id, p.new.data); if (p.new.updated_at > lastSync) lastSync = p.new.updated_at; }
+      emit(r.collection);
+    }).subscribe((status) => { rtOk = status === 'SUBSCRIBED'; ctx.realtime = rtOk; });
+    let polling = false;
+    async function poll() {
+      if (polling || document.hidden) return; polling = true;
+      try { const { data, error } = await client.from('palm_docs').select('collection,id,data,updated_at').eq('group_id', gid).gt('updated_at', lastSync).order('updated_at').limit(1000);
+        if (!error && data.length) absorb(data).forEach(c => emit(c)); } finally { polling = false; }
+    }
+    let ticks = 0; setInterval(() => { ticks++; if (!rtOk || ticks % 4 === 0) poll(); }, 15000);
+    window.addEventListener('focus', poll); document.addEventListener('visibilitychange', () => { if (!document.hidden) poll(); });
+    const toErr = (error) => ({ code: (error.code === '42501' || /row-level security|permission/i.test(error.message)) ? 'invalid_argument' : 'unavailable', message: error.message });
+    async function write(c, id, data) {
+      const prev = get(c).get(id); get(c).set(id, data); emit(c);
+      const { error } = await client.from('palm_docs').upsert({ group_id: gid, collection: c, id, data }, { onConflict: 'group_id,collection,id' });
+      if (error) { if (prev === undefined) get(c).delete(id); else get(c).set(id, prev); emit(c); throw toErr(error); }
+    }
+    const docRef = (c, id) => ({ id, path: c + '/' + id,
+      set: (data) => write(c, id, data),
+      update: (data) => write(c, id, { ...(get(c).get(id) || {}), ...data }),
+      delete: () => { const cur = get(c).get(id); return cur ? write(c, id, { ...cur, _annule: true, _annule_le: new Date().toISOString() }) : Promise.resolve(); },
+      get: async () => { const d = get(c).get(id); return { id, exists: live(d), data: () => live(d) ? d : undefined }; },
+      onSnapshot: (next) => { const k = c + '/' + id; (docListeners[k] = docListeners[k] || new Set()).add(next); setTimeout(() => { const d = get(c).get(id); next({ id, exists: live(d), data: () => live(d) ? d : undefined }); }); return () => docListeners[k].delete(next); },
+    });
+    return {
+      doc: (path) => { const [c, id] = path.split('/'); return docRef(c, id); },
+      collection: (c) => ({ path: c, doc: (id) => docRef(c, id || crypto.randomUUID()),
+        onSnapshot: (next) => { (listeners[c] = listeners[c] || new Set()).add(next); setTimeout(() => emit(c)); return () => listeners[c].delete(next); } }),
+    };
+  }
+
+  /* ---------- démarrage ---------- */
+  function ready() {
+    return new Promise(async (resolve) => {
+      if (!window.supabase?.createClient) { shell('<h1>Connexion Internet requise</h1><p>La bibliothèque Supabase n’a pas pu être chargée. Vérifiez la connexion puis rechargez la page.</p><button class="btn primary" onclick="location.reload()">Recharger</button>'); return; }
+      client = window.supabase.createClient(URL_, KEY, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true } });
+      const { data } = await client.auth.getSession();
+      if (data.session) afterLogin(resolve); else loginView(resolve);
+    });
+  }
+  return { ready, get client() { return client; }, ctx };
+})();
+</script>
 <script>(() => {
 'use strict';
 /* =====================================================================
@@ -3079,7 +3219,7 @@ const TYPES = ['Société coopérative', 'Acheteur local / point de collecte', '
 const ROUTES = ['Route 0 — Socle légal + traçabilité + préparation EUDR', 'Route 1 — FSC (groupe + chaîne de contrôle)', 'Route 2 — ISO 9001 / 14001 / 45001', 'Route 3 — Programme acheteur / GPSNR'];
 const DEFAULT_CFG = { structure: 'Ma structure hévéa', code: 'COOP-0001', type: TYPES[0], route: ROUTES[0], avalUE: true, etape: 1, magasins: 'Magasin principal', campagneDebut: `${year}-01-01`, debutMission: todayISO, prixOfficiel: '', prixDate: '', balanceVerif: '', seuilEcart: 2, seuilPlafond: 120, rend: { a: '', b: '', c: '', d: '' }, prochainAudit: '' };
 const S = { mode: 'loading', data: Object.fromEntries(COLS.map(c => [c, []])), cfg: { ...DEFAULT_CFG }, loaded: new Set(), cfgLoaded: false, cfgExists: false, page: 'tableau', filters: {}, readonly: false };
-let db = null, downloads = null, sampleFn = null;
+let db = null, downloads = null, sampleFn = null; let SB = null;
 
 function setData(col, arr) { S.data[col] = arr; }
 function isDemo() { return S.mode === 'demo'; }
@@ -3096,12 +3236,14 @@ async function saveCfg(patch) {
   if (S.mode === 'db') { try { await db.doc('config/main').set(S.cfg); } catch (e) { handleDbErr(e); } } else render();
 }
 function handleDbErr(e) {
+  if (SB) { if (e && e.code === 'invalid_argument') { S.readonly = true; toast('Enregistrement refusé : votre rôle dans ce groupe ne permet pas la saisie (rôle « éditeur » requis).', true); } else toast('Enregistrement impossible (connexion à la base). Vérifiez Internet puis réessayez.', true); return render(); }
   if (e && (e.code === 'invalid_argument' || e.code === 'permission_denied' || e.code === 'not_granted')) { S.readonly = true; toast('Accès en lecture seule : demandez au propriétaire le niveau Contributeur pour saisir.', true); }
   else if (e && e.code === 'quota_exceeded') toast('La base est pleine : archivez d’anciens enregistrements avant d’en créer.', true);
   else toast('Enregistrement impossible pour le moment. Réessayez dans un instant.', true);
   render();
 }
 async function boot() {
+  if (!window.claude?.use && window.__SUPA && /^https?:/.test(location.protocol)) return bootSupa();
   render();
   try { if (window.claude?.use) { [db, downloads, sampleFn] = await Promise.all([window.claude.use('db'), window.claude.use('downloads'), window.claude.use('sample')]); } } catch (e) { db = db || null; }
   if (!db) { loadDemo(); S.mode = 'demo'; S.noDb = true; render(); return; }
@@ -3109,6 +3251,15 @@ async function boot() {
   db.doc('config/main').onSnapshot(snap => { S.cfgLoaded = true; S.cfgExists = snap.exists; S.realCfg = snap.exists ? { ...DEFAULT_CFG, ...snap.data() } : null; if (S.mode === 'db' && S.realCfg) S.cfg = S.realCfg; decide(); }, () => { S.cfgLoaded = true; decide(); });
   COLS.forEach(col => db.collection(col).onSnapshot(snap => { S.real[col] = snap.docs.map(d => d.data()); if (S.mode === 'db') setData(col, S.real[col]); S.loaded.add(col); decide(); }, () => { S.loaded.add(col); decide(); }));
   setTimeout(() => { if (S.mode === 'loading') { loadDemo(); S.mode = 'demo'; render(); } }, 9000);
+}
+async function bootSupa() {
+  SB = await window.__SUPA.ready();
+  db = SB.db; downloads = null; S.supa = SB.ctx; S.readonly = SB.ctx.role === 'lecteur';
+  { const g = NAV.find(x => x[0] === 'GEC-CI') || NAV[NAV.length - 1]; if (!g[1].some(x => x[0] === 'equipe')) g[1].splice(Math.max(0, g[1].length - 1), 0, ['equipe', 'Équipe et journal', 'people']); }
+  S.real = {};
+  render();
+  db.doc('config/main').onSnapshot(snap => { S.cfgLoaded = true; S.cfgExists = snap.exists; S.realCfg = snap.exists ? { ...DEFAULT_CFG, ...snap.data() } : null; if (S.mode === 'db' && S.realCfg) S.cfg = S.realCfg; decide(); });
+  COLS.forEach(col => db.collection(col).onSnapshot(snap => { S.real[col] = snap.docs.map(d => d.data()); if (S.mode === 'db') setData(col, S.real[col]); S.loaded.add(col); decide(); }));
 }
 function decide() {
   if (!S.cfgLoaded || S.loaded.size < COLS.length) return;
@@ -3118,6 +3269,12 @@ function decide() {
   schedule();
 }
 async function startReal() {
+  if (SB) {
+    if (S.readonly) return toast('Seul un administrateur ou un éditeur peut ouvrir la base du groupe.', true);
+    S.mode = 'db'; COLS.forEach(c => setData(c, S.real?.[c] || [])); S.cfg = { ...DEFAULT_CFG, structure: S.supa.group.nom };
+    try { await db.doc('config/main').set(S.cfg); toast('Base du groupe ouverte : commencez par les paramètres, puis les producteurs.'); } catch (e) { handleDbErr(e); }
+    return go('parametres');
+  }
   if (!db) { S.data = Object.fromEntries(COLS.map(c => [c, []])); S.cfg = { ...DEFAULT_CFG }; S.mode = 'local'; render(); toast('Mode local : vos saisies restent dans cet onglet.'); return; }
   S.mode = 'db'; COLS.forEach(c => setData(c, S.real?.[c] || [])); S.cfg = { ...DEFAULT_CFG };
   try { await db.doc('config/main').set(S.cfg); toast('Base de votre structure ouverte : commencez par les paramètres, puis les producteurs.'); } catch (e) { handleDbErr(e); }
@@ -3292,7 +3449,7 @@ function render() {
     <div class="foot">GEC-CI Pro · Filière hévéa<br>Manuel GEC-CI V1.0, octobre 2026<br>GEC-CI prépare, le certificateur ou l’acheteur décide.<br><a href="https://claude.ai/artifact/UGZh5c7UgKHHGZRWnxewzr" target="_blank" rel="noopener" style="color:#D9B23A;font-weight:600;text-decoration:none">Portail GEC-CI PRO ↗</a><br><a href="console.html" target="_blank" rel="noopener" style="color:#D9B23A;font-weight:600;text-decoration:none">IA GECI — Enterprise OS ↗</a></div></aside>`;
   const modeChip = S.mode === 'db' ? `<span class="chip ok"><span class="dot"></span>Base partagée${S.readonly ? ' · lecture seule' : ''}</span>` : S.mode === 'demo' ? `<span class="chip gold"><span class="dot"></span>Données d’exemple</span>` : S.mode === 'local' ? `<span class="chip warn"><span class="dot"></span>Mode local</span>` : `<span class="chip"><span class="dot"></span>Chargement…</span>`;
   const top = `<header class="topbar"><button class="btn small menu-btn" data-act="menu" aria-label="Ouvrir le menu">${ico('grid')} Menu</button>
-    <div class="grp">${esc(S.cfg.structure)}<small>${esc(S.cfg.code)} · ${esc(S.cfg.type)} · étape ${S.cfg.etape || 1} sur 17</small></div><div class="sp"></div>${modeChip}
+    <div class="grp">${esc(S.cfg.structure)}<small>${esc(S.cfg.code)} · ${esc(S.cfg.type)} · étape ${S.cfg.etape || 1} sur 17</small></div><div class="sp"></div>${modeChip}${S.supa ? `<span class="chip" title="${esc(S.supa.user.email)}">${esc(S.supa.user.email)} · ${({ admin: 'administrateur', editeur: 'éditeur', lecteur: 'lecteur' })[S.supa.role]}</span>${S.supa.groups.length > 1 ? '<button class="btn small" data-act="switchGroup">Changer de groupe</button>' : ''}<button class="btn small" data-act="logout">Déconnexion</button>` : ''}
     <button class="btn small ghost" data-act="theme" aria-label="Changer le thème">◐ Thème</button></header>`;
   const banner = S.mode === 'demo' ? `<div class="banner demo"><span style="flex:1;min-width:240px"><b>Données d’exemple.</b> Producteurs, parcelles, achats et inspections sont fictifs : ils montrent ce que la plateforme calcule. ${S.noDb ? 'La base partagée n’est pas disponible dans cette vue : vos saisies resteraient dans cet onglet.' : 'Vos propres données seront enregistrées dans la base partagée de la plateforme.'}</span><button class="btn small amber" data-act="start">Commencer avec mes données</button></div>` : '';
   const page = (PAGES[S.page] || PAGES.tableau)(d);
@@ -3858,7 +4015,7 @@ PAGES.parametres = () => {
    <label>Rendement < 6 ans (kg/ha/an)<input class="inp" type="number" id="c-ra" value="${r.a ?? ''}"></label><label>6 à 10 ans<input class="inp" type="number" id="c-rb" value="${r.b ?? ''}"></label><label>11 à 25 ans<input class="inp" type="number" id="c-rc" value="${r.c ?? ''}"></label><label>Plus de 25 ans<input class="inp" type="number" id="c-rd" value="${r.d ?? ''}"></label>
   </div><p class="note">Rendements de référence à valider avec le CNRA ou l’encadrement technique : laissez vide pour ne pas appliquer de plafond. Le prix bord champ et le mécanisme de publication restent à confirmer (AC-03).</p>
   <div class="toolbar" style="margin-top:14px"><span class="sp"></span><button class="btn primary" data-act="saveCfg" ${canWrite() ? '' : 'disabled'}>Enregistrer les paramètres</button></div></div>
-  <div class="card"><h2>Données</h2><p class="muted">${S.mode === 'db' ? 'Les registres sont enregistrés dans la base partagée de cette plateforme : toute personne avec un accès Contributeur voit et saisit les mêmes données.' : S.mode === 'demo' ? 'Vous consultez des données d’exemple.' : 'Mode local : les saisies restent dans cet onglet.'}</p>${S.mode === 'demo' ? '<button class="btn amber" data-act="start">Commencer avec mes données</button>' : ''}</div>`;
+  <div class="card"><h2>Données</h2><p class="muted">${S.mode === 'db' ? (S.supa ? 'Les registres sont enregistrés dans la base GEC-CI du groupe « ' + esc(S.supa.group.nom) + ' » et partagés en temps réel avec ses membres. Chaque création, modification et annulation est inscrite dans le journal (page « Équipe et journal »).' : 'Les registres sont enregistrés dans la base partagée de cette plateforme : toute personne avec un accès Contributeur voit et saisit les mêmes données.') : S.mode === 'demo' ? 'Vous consultez des données d’exemple.' : 'Mode local : les saisies restent dans cet onglet.'}</p>${S.mode === 'demo' ? '<button class="btn amber" data-act="start">Commencer avec mes données</button>' : ''}</div>`;
 };
 
 /* ---------------- tiroir (formulaires) ---------------- */
@@ -4014,6 +4171,44 @@ document.addEventListener('change', (e) => {
 });
 let ot = 0; function setOffre(el) { const k = el.dataset.offre; const v = el.value; if (k.startsWith('tj.')) S.offre.tj[k.slice(3)] = v; else S.offre[k] = v === '' ? '' : +v; clearTimeout(ot); ot = setTimeout(() => { const id = el.id, pos = el.selectionStart; render(); const n = document.getElementById(id); if (n) { n.focus(); try { n.setSelectionRange(pos, pos); } catch (x) { } } }, 350); }
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && S.drawer) closeDrawer(); if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('tr.clk')) { e.preventDefault(); e.target.click(); } });
+
+/* --- Équipe et journal (version reliée à la base GEC-CI) --- */
+async function loadTeam() {
+  if (S.teamLoading || !SB) return; S.teamLoading = true;
+  const g = S.supa.group.id;
+  const [m, j] = await Promise.all([
+    SB.client.from('palm_members').select('user_id, role, email, actif, added_at').eq('group_id', g).order('added_at'),
+    SB.client.from('palm_journal').select('n, collection, doc_id, action, user_id, at').eq('group_id', g).order('at', { ascending: false }).limit(200),
+  ]);
+  S.members = m.data || []; S.journal = j.data || []; S.teamErr = m.error || j.error ? (m.error || j.error).message : ''; S.teamLoading = false; render();
+}
+const REG_LBL = { config: 'Paramètres', producteurs: 'Producteurs', parcelles: 'Parcelles', achats: 'Achats', lots: 'Lots', ventes: 'Ventes', livraisons: 'Livraisons', inspections: 'Inspections', nc: 'Non-conformités', audits: 'Audits', formations: 'Formations', plaintes: 'Plaintes', gap: 'Indicateurs', exig: 'Exigences', docs: 'Documents', risques: 'Risques', diag: 'Diagnostic', ac: 'À confirmer' };
+PAGES.equipe = () => {
+  if (!SB) return phead('Équipe', 'Équipe et journal', 'Cette page n’existe que dans la version reliée à la base GEC-CI (lien gecci-plateformes.onrender.com).', 'sci');
+  if (!S.members || !S.journal) { loadTeam(); return phead('Équipe et traçabilité · contrôle interne', 'Équipe et journal d’audit', 'Chargement des membres et du journal…', 'sci'); }
+  const isAdmin = S.supa.role === 'admin'; const mail = Object.fromEntries(S.members.map(m => [m.user_id, m.email]));
+  const ROLE = { admin: 'Administrateur', editeur: 'Éditeur', lecteur: 'Lecteur' };
+  const mrows = S.members.map(m => `<tr><td>${esc(m.email || m.user_id)}</td><td>${chip(ROLE[m.role], m.role === 'admin' ? 'gold' : m.role === 'editeur' ? 'info' : '')}</td><td>${m.actif ? chip('Actif', 'ok') : chip('Accès retiré', 'bad')}</td><td>${dfr((m.added_at || '').slice(0, 10))}</td><td style="white-space:nowrap">${isAdmin ? `<button class="btn small" data-act="toggleMember" data-u="${m.user_id}" data-on="${m.actif ? 1 : 0}">${m.actif ? 'Retirer l’accès' : 'Rétablir'}</button>` : ''}</td></tr>`);
+  const jrows = S.journal.map(x => `<tr><td>${new Date(x.at).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' })}</td><td>${esc(mail[x.user_id] || '—')}</td><td>${chip(esc(x.action), x.action === 'annulation' ? 'bad' : x.action === 'création' ? 'ok' : 'info')}</td><td>${esc(REG_LBL[x.collection] || x.collection)}</td><td class="code">${esc(x.doc_id)}</td></tr>`);
+  return phead('Équipe et traçabilité · contrôle interne', 'Équipe et journal d’audit', 'Trois rôles : l’administrateur gère l’équipe et saisit, l’éditeur saisit, le lecteur consulte. Chaque création, modification ou annulation est inscrite dans un journal que personne ne peut modifier : qui, quand, quel enregistrement, avant et après.', 'sci',
+    `${(n => chip(n + (n > 1 ? ' membres actifs' : ' membre actif'), 'info'))(S.members.filter(m => m.actif).length)}${chip('Groupe : ' + esc(S.supa.group.nom), 'gold')}`) +
+  (S.teamErr ? `<div class="card"><b>Lecture impossible :</b> ${esc(S.teamErr)}</div>` : '') +
+  `<div class="grid g2"><div class="card"><h2>Membres du groupe</h2>${tableHTML(['E-mail', 'Rôle', 'Statut', 'Depuis', ''], mrows)}</div>
+   <div class="card"><h2>Ajouter un membre</h2><p class="muted">Le compte est d’abord créé par la Direction dans la console (Sécurité, Comptes collaborateurs).</p>${isAdmin ? `<div class="form"><label class="wide">E-mail du compte<input class="inp" id="m-email" type="email" placeholder="agent@exemple.ci"></label><label>Rôle<select class="inp" id="m-role"><option value="editeur">Éditeur (saisie)</option><option value="lecteur">Lecteur (consultation)</option><option value="admin">Administrateur</option></select></label></div><div class="toolbar" style="margin-top:10px"><span class="sp"></span><button class="btn primary" data-act="addMember">Ajouter au groupe</button></div>` : '<p class="muted">Seul un administrateur du groupe peut ajouter des membres.</p>'}
+   <p class="note">Séparation des tâches : le peseur n’est pas le caissier, l’inspecteur n’achète pas et ne clôture pas ses propres non-conformités. Donnez le rôle « lecteur » à l’acheteur ou à l’auditeur. Retirer l’accès conserve tout l’historique.</p></div></div>
+  <div class="toolbar"><h2 style="margin:0;font-size:17px">Journal d’audit</h2><span class="muted">200 dernières opérations</span><span class="sp"></span><button class="btn small" data-act="reloadJournal">Actualiser</button></div>` +
+  tableHTML(['Date', 'Par', 'Action', 'Registre', 'Enregistrement'], jrows, { empty: 'Aucune opération pour le moment.' });
+};
+Object.assign(ACT, {
+  logout: () => SB && SB.logout(),
+  switchGroup: () => SB && SB.switchGroup(),
+  addMember: async () => { const em = val('m-email'), role = val('m-role'); if (!em) return toast('Saisissez l’e-mail du membre.', true);
+    const { error } = await SB.client.rpc('palm_add_member', { p_group: S.supa.group.id, p_email: em, p_role: role });
+    if (error) return toast(error.message, true); toast('Membre ajouté : ' + em); S.members = null; render(); },
+  toggleMember: async (el) => { const on = el.dataset.on === '1'; const { error } = await SB.client.rpc('palm_set_member_active', { p_group: S.supa.group.id, p_user: el.dataset.u, p_actif: !on });
+    if (error) return toast(error.message, true); toast(on ? 'Accès retiré.' : 'Accès rétabli.'); S.members = null; render(); },
+  reloadJournal: () => { S.journal = null; S.members = null; render(); },
+});
 
 /* démarrage */
 try { const th = localStorage.getItem('gecci-theme'); if (th) document.documentElement.dataset.theme = th; const pg = (location.hash || '').slice(1) || localStorage.getItem('gecci-hv-page'); if (pg && PAGES[pg]) S.page = pg; } catch (e) { }
