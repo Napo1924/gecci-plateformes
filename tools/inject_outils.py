@@ -10,7 +10,7 @@ SRC = (ROOT / 'modules/outils-gecci.js').read_text(encoding='utf-8')
 START = '/* >>> MODULE SOCLE COMMUN GEC-CI (généré par tools/inject_outils.py) >>> */'
 END = '/* <<< MODULE SOCLE COMMUN GEC-CI <<< */'
 A = '\nboot();\n})();'
-PAGES = {'rainforest-alliance.html': ('ra', 'ra'), 'fairtrade.html': ('ra', 'ft')}
+PAGES = {'rainforest-alliance.html': ('ra', 'ra'), 'fairtrade.html': ('ra', 'ft'), 'rspo.html': ('palm', 'rspo'), 'hevea.html': ('palm', 'hv')}
 if '</script' in SRC.lower():
     sys.exit('Le module contient « </script » : interdit dans un script en ligne.')
 for name, (fam, pf) in PAGES.items():
