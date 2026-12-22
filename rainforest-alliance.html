@@ -22253,6 +22253,169 @@ const SAS_IND = {
     };
   }
 
+  /* =================================================================
+     Lot 5 · réclamations : mécanisme complet (exigence 1.5.1) et
+     Protocole de résolution de l'Annexe sociale v1.3 (A-08-SCRL-B-CH,
+     en vigueur depuis le 1er mars 2026) pour les atteintes aux droits
+     ================================================================= */
+  if (PAGES.plaintes && ACT.savePl && typeof plForm === 'function') {
+    if (typeof COLS !== 'undefined' && !COLS.includes('plaintes_comite')) { COLS.push('plaintes_comite'); if (!S.data.plaintes_comite) S.data.plaintes_comite = []; }
+    const CAT_DROITS = ['Travail des enfants', 'Travail forcé', 'Harcèlement', 'Violence ou harcèlement sexuel', 'Discrimination', 'Travailleurs'];
+    const CATS = ['Pesée', 'Paiement', 'Prime', 'Travail des enfants', 'Travail forcé', 'Harcèlement', 'Violence ou harcèlement sexuel', 'Discrimination', 'Travailleurs', 'Environnement', 'Foncier', 'Autre'];
+    const SORTES_PL = { fiche: 'Fiche de plainte', pv: 'PV du comité', protection: 'Preuve de mise en protection', reponse: 'Réponse écrite au plaignant', correction: 'Preuve de correction', autre: 'Autre document' };
+    const QUESTIONS = [
+      'La situation met-elle en danger la vie du travailleur, de l’enfant ou des lanceurs d’alerte ?',
+      'S’agit-il d’un cas systémique, c’est-à-dire de plusieurs cas du même problème dans la coopérative ?',
+      'La situation peut-elle causer des effets négatifs à vie sur le bien-être de la personne (dommages physiques ou psychologiques) ?',
+      'Y a-t-il des preuves que la direction ou un membre du personnel savait et a laissé faire ou approuvé ?'];
+    const estDroits = (p) => p.voie ? p.voie === 'droits' : CAT_DROITS.includes(p.categorie);
+    const semaines = (n) => n * 7;
+    function etapes(p) {
+      const d0 = p.date || todayISO;
+      const audit = estDroits(p) && p.parAuditeur && p.finAudit;
+      const L = estDroits(p) ? [
+        { k: 'transmis', n: 1, nom: 'Cas transmis au comité de réclamation', ech: addDays(d0, 2) },
+        { k: 'protege', n: 2, nom: 'Mise en sécurité immédiate de la personne', ech: addDays(d0, 2) },
+        { k: 'graviteLe', n: 3, nom: 'Test de gravité (4 questions)', ech: addDays(d0, semaines(4)) },
+        { k: 'corrigeLe', n: 4, nom: 'Corrections et plan d’actions correctives', ech: audit ? addDays(p.finAudit, semaines(10)) : addDays(d0, semaines(12)) },
+        { k: 'actionsLe', n: 5, nom: 'Actions correctives sur les causes', ech: audit ? addDays(p.finAudit, semaines(50)) : addDays(d0, semaines(52)) },
+        { k: 'suivi1', n: 6, nom: 'Suivi par le comité', ech: null }]
+        : [
+        { k: 'accuse', n: 1, nom: 'Accusé de réception', ech: addDays(d0, 7) },
+        { k: 'enqueteLe', n: 2, nom: 'Examen par le comité', ech: addDays(d0, 21) },
+        { k: 'reponse', n: 3, nom: 'Réponse écrite', ech: addDays(d0, 30) },
+        { k: 'communique', n: 4, nom: 'Réponse communiquée au plaignant', ech: addDays(d0, 30) }];
+      return L.map(e => { const fait = p[e.k] || ''; const retard = e.ech && (fait ? fait > e.ech : todayISO > e.ech); return { ...e, fait, retard, etat: fait ? (retard ? 'Fait hors délai' : 'Fait') : (retard ? 'En retard' : 'À faire') }; });
+    }
+    const enCours = (p) => etapes(p).find(e => !e.fait);
+    const grave = (p) => (p.questions || []).some(x => x === 'oui');
+    GX.plEtapes = etapes;
+    const comite = () => (S.data.plaintes_comite || []).find(c => c.id === 'COMITE') || { id: 'COMITE', membres: [], canaux: [] };
+
+    // formulaire : catégories des droits, étapes, test de gravité, protection, réponse au plaignant, documents
+    const PF1 = plForm;
+    plForm = function (p) {
+      let h = PF1(p); p = p || {};
+      h = h.replace(/<select class="inp" id="l-cat"[^>]*>[\s\S]*?<\/select>/, selH('l-cat', CATS, p.categorie || 'Pesée'));
+      h = h.replace(/<label>Accusé de réception le[\s\S]*?<label>Statut/, '<label>Statut');
+      const dt = (id, v) => `<input class="inp" type="date" id="${id}" value="${e_(v || '')}">`;
+      const tx = (id, v, ph) => `<textarea class="inp" id="${id}" rows="2" placeholder="${e_(ph || '')}">${e_(v || '')}</textarea>`;
+      const voie = estDroits(p) ? 'droits' : 'ordinaire';
+      const et = p.id ? etapes(p) : [];
+      const fiche = et.length ? `<table class="gx-t"><thead><tr><th>Étape</th><th>Échéance</th><th>Fait le</th><th>État</th></tr></thead><tbody>${et.map(e => `<tr><td>${e.n}. ${e_(e.nom)}</td><td>${e.ech ? dfr(e.ech) : 'tout au long'}</td><td>${e.fait ? dfr(e.fait) : '—'}</td><td>${chip(e.etat, e.etat === 'Fait' ? 'ok' : e.etat === 'À faire' ? 'info' : 'bad')}</td></tr>`).join('')}</tbody></table>` : '';
+      const droits = `<div class="card" data-gx-voie="droits" ${voie === 'droits' ? '' : 'hidden'}><h2>Protocole de résolution <span class="sub">Annexe sociale Rainforest Alliance v1.3, en vigueur depuis le 1er mars 2026</span></h2>
+        <p class="note">Pour toute atteinte aux droits humains ou aux droits du travail. Les délais courent à partir de la réception de la plainte.</p>
+        <div class="form"><label>1. Transmis au comité le (48 h)${dt('gx-pl-transmis', p.transmis)}</label><label>2. Personne mise en sécurité le (48 h)${dt('gx-pl-protege', p.protege)}</label>
+        <label class="wide">Mesures de protection prises (avec le consentement de la personne)${tx('gx-pl-mesures', p.mesures, 'ex. retrait immédiat de l’enfant du travail dangereux, accompagnement par un spécialiste')}</label></div>
+        <h3 style="font-size:15px;margin:12px 0 6px">3. Test de gravité (4 semaines)</h3>
+        ${QUESTIONS.map((q, i) => `<div class="gx-row" style="margin:4px 0"><span style="flex:1">${i + 1}. ${e_(q)}</span>${selH('gx-pl-q' + i, ['', 'non', 'oui'], (p.questions || [])[i] || '')}</div>`).join('')}
+        <div class="form"><label>Test fait le${dt('gx-pl-graviteLe', p.graviteLe)}</label><label class="chk"><input type="checkbox" id="gx-pl-autorites" ${p.autorites ? 'checked' : ''}> Autorités locales saisies avec le consentement du plaignant</label></div>
+        <p class="note">Un seul « oui » rend le cas grave : l’enquête se poursuit. Si toutes les réponses sont « non », le comité conclut l’enquête et décide de la remédiation.</p>
+        <div class="form"><label>4. Corrections faites le (12 semaines)${dt('gx-pl-corrigeLe', p.corrigeLe)}</label><label class="wide">Corrections et plan d’actions correctives${tx('gx-pl-corrections', p.corrections)}</label>
+        <label class="wide">Cause profonde identifiée${tx('gx-pl-cause', p.cause)}</label>
+        <label>5. Actions correctives terminées le (52 semaines)${dt('gx-pl-actionsLe', p.actionsLe)}</label><label class="wide">Actions sur les causes${tx('gx-pl-actions', p.actions)}</label>
+        <label>6. Suivi n° 1 le${dt('gx-pl-suivi1', p.suivi1)}</label><label>Suivi n° 2 le${dt('gx-pl-suivi2', p.suivi2)}</label>
+        <label class="chk wide"><input type="checkbox" id="gx-pl-audit" ${p.parAuditeur ? 'checked' : ''}> Cas relevé par l’auditeur pendant un audit (délais : 10 et 50 semaines après le dernier jour d’audit)</label><label>Dernier jour d’audit${dt('gx-pl-finAudit', p.finAudit)}</label></div></div>`;
+      const ord = `<div class="card" data-gx-voie="ordinaire" ${voie === 'ordinaire' ? '' : 'hidden'}><h2>Traitement de la réclamation <span class="sub">délais de la procédure PR-PLA-RA-01</span></h2>
+        <div class="form"><label>Accusé de réception le (7 jours)${dt('l-acc', p.accuse)}</label><label>Examen par le comité le${dt('gx-pl-enqueteLe', p.enqueteLe)}</label>
+        <label class="wide">Constat et décision du comité${tx('gx-pl-decision', p.decision)}</label><label>Réponse écrite le (30 jours)${dt('l-rep', p.reponse)}</label></div></div>`;
+      const commun = `<div class="card"><h2>Retour au plaignant et protection</h2><div class="form">
+        <label>Réponse communiquée au plaignant le${dt('gx-pl-communique', p.communique)}</label><label>Moyen${selH('gx-pl-moyen', ['', 'Rencontre en personne', 'Délégué de village', 'Téléphone / WhatsApp', 'Courrier', 'Affichage anonyme'], p.moyen || '')}</label>
+        <label>Langue utilisée<input class="inp" id="gx-pl-langue" value="${e_(p.langue || '')}" placeholder="ex. baoulé, dioula, français"></label><label>Satisfaction du plaignant${selH('gx-pl-satisf', ['', 'Satisfait', 'Partiellement satisfait', 'Non satisfait', 'Non joignable (anonyme)'], p.satisf || '')}</label>
+        <label class="chk wide"><input type="checkbox" id="gx-pl-represailles" ${p.represailles ? 'checked' : ''}> Le plaignant a été informé qu’il est protégé contre toute représaille</label><label>Contrôle de non-représailles le${dt('gx-pl-nonrep', p.nonrep)}</label></div></div>`;
+      const docs = p.id ? `<div class="card"><h2>Documents</h2>${GX.listeHTML(p.pieces, SORTES_PL)}<div class="toolbar" style="margin-top:8px">${selSorte('gx-s-pl', SORTES_PL)}<button class="btn small" data-act="gxPlPiece" ${canWrite() && S.mode === 'db' ? '' : 'disabled'}>Ajouter un fichier</button></div><p class="note">Fiche signée, PV du comité, réponse écrite, preuves des corrections. Pas de nom dans le nom du fichier si la plainte est confidentielle.</p></div>` : '<p class="note">Les documents se déposent après le premier enregistrement.</p>';
+      return h.replace(/<\/label><\/div>\s*<p class="note">Les cas d’enfants/, () => `</label><label class="wide">Voie de traitement${selH('gx-pl-voie', [['ordinaire', 'Procédure ordinaire (pesée, paiement, prime, environnement…)'], ['droits', 'Protocole de résolution : atteinte aux droits humains ou du travail']], voie)}</label></div>${fiche}${droits}${ord}${commun}${docs}<p class="note">Les cas d’enfants`);
+    };
+    document.addEventListener('change', (ev) => {
+      const t = ev.target; if (!t || !t.id) return;
+      if (t.id === 'l-cat') { const v = document.getElementById('gx-pl-voie'); if (v) { v.value = CAT_DROITS.includes(t.value) ? 'droits' : 'ordinaire'; v.dispatchEvent(new Event('change', { bubbles: true })); } }
+      if (t.id === 'gx-pl-voie') document.querySelectorAll('[data-gx-voie]').forEach(c => { c.hidden = c.dataset.gxVoie !== t.value; });
+    });
+
+    function lirePl(ed) {
+      const date = val('l-date') || todayISO; const voie = val('gx-pl-voie') || 'ordinaire';
+      const questions = [0, 1, 2, 3].map(i => val('gx-pl-q' + i));
+      return { ...(ed || {}), id: ed?.id || nextId(S.data.plaintes, 'REC-' + yearOf(date) + '-', 4), date, canal: val('l-canal'), categorie: val('l-cat'), anonyme: chk('l-anon'), objet: val('l-obj'), statut: val('l-st'), voie,
+        accuse: val('l-acc'), reponse: val('l-rep'), enqueteLe: val('gx-pl-enqueteLe'), decision: val('gx-pl-decision'),
+        transmis: val('gx-pl-transmis'), protege: val('gx-pl-protege'), mesures: val('gx-pl-mesures'), questions, graviteLe: val('gx-pl-graviteLe'), autorites: chk('gx-pl-autorites'),
+        corrigeLe: val('gx-pl-corrigeLe'), corrections: val('gx-pl-corrections'), cause: val('gx-pl-cause'), actionsLe: val('gx-pl-actionsLe'), actions: val('gx-pl-actions'), suivi1: val('gx-pl-suivi1'), suivi2: val('gx-pl-suivi2'),
+        parAuditeur: chk('gx-pl-audit'), finAudit: val('gx-pl-finAudit'),
+        communique: val('gx-pl-communique'), moyen: val('gx-pl-moyen'), langue: val('gx-pl-langue'), satisf: val('gx-pl-satisf'), represailles: chk('gx-pl-represailles'), nonrep: val('gx-pl-nonrep'),
+        gravite: questions.includes('oui') ? 'Grave' : (val('l-grav') || 'Normale'), maj: todayISO };
+    }
+    function bloquants(p) {
+      const m = [];
+      if (p.voie === 'droits') {
+        if (p.graviteLe && p.questions.some(x => !x)) m.push('répondez aux 4 questions du test de gravité');
+        if (p.statut === 'Fermé') {
+          if (!p.transmis) m.push('la date de transmission au comité');
+          if (!p.protege) m.push('la date de mise en sécurité');
+          if (!p.graviteLe) m.push('le test de gravité');
+          if (!p.corrigeLe || !p.corrections) m.push('les corrections');
+          if (grave(p) && (!p.actionsLe || !p.actions || !p.cause)) m.push('la cause profonde et les actions correctives (cas grave)');
+          if (!p.suivi1) m.push('au moins un suivi par le comité');
+        }
+      } else if (p.statut === 'Fermé') {
+        if (!p.reponse) m.push('la date de réponse écrite');
+      }
+      if (p.statut === 'Fermé') { if (!p.communique && !p.anonyme) m.push('la date à laquelle la réponse a été communiquée au plaignant'); if (!p.represailles) m.push('la confirmation que le plaignant connaît sa protection contre les représailles'); }
+      return m;
+    }
+    ACT.savePl = async () => {
+      if (!val('l-obj')) return toast('Décrivez l’objet de la réclamation.', true);
+      const ed = S.editing; const p = lirePl(ed); const m = bloquants(p);
+      if (m.length) return toast((p.statut === 'Fermé' ? 'Clôture impossible, il manque : ' : 'À compléter : ') + m.join(' ; ') + '.', true);
+      const nouveau = !ed;
+      if (!(await put('plaintes', p))) return;
+      toast('Réclamation ' + p.id + ' enregistrée.' + (grave(p) ? ' Cas grave : l’enquête se poursuit.' : '')); closeDrawer();
+      if (GX.role !== 'admin' && p.voie === 'droits' && (nouveau || (grave(p) && !(ed && (ed.questions || []).includes('oui')))))
+        GX.notifier({ type: 'reclamation', titre: `Réclamation ${p.id} : ${grave(p) ? 'cas grave' : 'atteinte aux droits'} (${p.categorie})`, detail: `Reçue le ${dfr(p.date)}. Protocole de résolution : transmission et mise en sécurité sous 48 h, test de gravité sous 4 semaines.`, page: 'plaintes', ref: p.id });
+    };
+    GX.ouvrirRef.plaintes = (id) => ACT.editPl({ dataset: { id } });
+    ACT.gxPlPiece = async () => {
+      const ed = S.editing; if (!ed || !ed.id) return;
+      const cur = (S.data.plaintes || []).find(x => x.id === ed.id) || ed;
+      const sorte = (document.getElementById('gx-s-pl') || {}).value || 'autre';
+      const r = await ajouterPieces('plaintes', cur, sorte); if (r) ACT.editPl({ dataset: { id: r.id } });
+    };
+
+    // comité de réclamation (exigence 1.5.1 : représentants des membres ou des travailleurs)
+    ACT.gxPlComite = () => {
+      const c = comite(); const L = (c.membres || []).concat([{}, {}]).slice(0, Math.max(5, (c.membres || []).length + 2));
+      S.editing = { gxComite: true };
+      drawer('Comité de réclamation', `<p class="note">L’exigence 1.5.1 demande que des représentants des membres du groupe ou des travailleurs fassent partie du comité. L’Annexe sociale demande que ses membres soient formés à leur rôle.</p>
+        <table class="gx-t"><thead><tr><th>Nom</th><th>Rôle</th><th>Représente</th><th>Sexe</th><th>Formé le</th></tr></thead><tbody>${L.map((m, i) => `<tr><td><input class="inp" id="gx-cm-n${i}" value="${e_(m.nom || '')}"></td><td><input class="inp" id="gx-cm-r${i}" value="${e_(m.role || '')}" placeholder="président, secrétaire…"></td><td>${selH('gx-cm-p' + i, ['', 'Membres producteurs', 'Travailleurs', 'Direction', 'Femmes', 'Jeunes', 'Communauté'], m.represente || '')}</td><td>${selH('gx-cm-s' + i, ['', 'F', 'H'], m.sexe || '')}</td><td><input class="inp" type="date" id="gx-cm-f${i}" value="${e_(m.forme || '')}"></td></tr>`).join('')}</tbody></table>
+        <div class="form"><label class="wide">Canaux ouverts aux plaignants (un par ligne)<textarea class="inp" id="gx-cm-canaux" rows="4">${e_((c.canaux || []).join('\n'))}</textarea></label>
+        <label class="wide">Langues acceptées<input class="inp" id="gx-cm-langues" value="${e_(c.langues || '')}" placeholder="ex. français, baoulé, dioula, sénoufo"></label>
+        <label>Affichage illustré en place depuis le<input class="inp" type="date" id="gx-cm-affiche" value="${e_(c.affiche || '')}"></label></div>`, 'gxPlComiteSave');
+    };
+    ACT.gxPlComiteSave = async () => {
+      const membres = []; for (let i = 0; i < 40; i++) { const n = document.getElementById('gx-cm-n' + i); if (!n) break; if (!n.value.trim()) continue; membres.push({ nom: n.value.trim(), role: val('gx-cm-r' + i), represente: val('gx-cm-p' + i), sexe: val('gx-cm-s' + i), forme: val('gx-cm-f' + i) }); }
+      const c = { ...comite(), membres, canaux: val('gx-cm-canaux').split('\n').map(s => s.trim()).filter(Boolean), langues: val('gx-cm-langues'), affiche: val('gx-cm-affiche'), maj: todayISO };
+      if (await put('plaintes_comite', c)) { toast('Comité de réclamation enregistré.'); closeDrawer(); }
+    };
+
+    const PL0 = PAGES.plaintes;
+    PAGES.plaintes = function (d) {
+      const h = String(PL0.apply(this, arguments)); if (/Module réservé/.test(h)) return h;
+      const c = comite(); const M = c.membres || [];
+      const repr = M.some(m => m.represente === 'Membres producteurs' || m.represente === 'Travailleurs');
+      const forme = M.filter(m => m.forme).length;
+      const manques = [!M.length ? 'aucun membre enregistré' : '', M.length && !repr ? 'aucun représentant des membres ou des travailleurs' : '', M.length && forme < M.length ? (M.length - forme) + ' membre(s) non formé(s)' : '', !(c.canaux || []).length ? 'aucun canal décrit' : ''].filter(Boolean);
+      const carteComite = `<div class="card"><h2>Comité de réclamation <span class="sub">exigence 1.5.1 · Annexe sociale v1.3</span></h2>
+        ${M.length ? `<p>${M.map(m => `${e_(m.nom)}${m.role ? ' (' + e_(m.role) + ')' : ''}${m.represente ? ' · ' + e_(m.represente) : ''}`).join(' ; ')}</p>` : ''}
+        <p>${manques.length ? chip('À compléter : ' + manques.join(', '), 'bad') : chip('Comité complet : représentants des membres, membres formés, canaux décrits', 'ok')} ${M.length ? chip(M.filter(m => m.sexe === 'F').length + ' femme(s) sur ' + M.length, 'gold') : ''}</p>
+        ${(c.canaux || []).length ? `<p class="note">Canaux : ${c.canaux.map(e_).join(' · ')}${c.langues ? ' · langues : ' + e_(c.langues) : ''}</p>` : ''}
+        <button class="btn small" data-act="gxPlComite" ${canWrite() ? '' : 'disabled'}>Modifier le comité</button></div>`;
+      const ouverts = (S.data.plaintes || []).filter(p => p.statut !== 'Fermé');
+      const lignes = ouverts.map(p => ({ p, e: enCours(p) })).filter(x => x.e).sort((a, b) => String(a.e.ech || '9').localeCompare(String(b.e.ech || '9')));
+      const retards = lignes.filter(x => x.e.retard);
+      const suivi = `<div class="card"><h2>Étapes en cours <span class="sub">${lignes.length} réclamation(s) ouverte(s), ${retards.length} en retard</span></h2>${lignes.length ? `<table class="gx-t"><thead><tr><th>N°</th><th>Voie</th><th>Étape en cours</th><th>Échéance</th><th>État</th></tr></thead><tbody>${lignes.map(({ p, e }) => `<tr class="clk" data-act="editPl" data-id="${e_(p.id)}" tabindex="0"><td class="code">${e_(p.id)}</td><td>${estDroits(p) ? chip('Protocole de résolution', 'bad') : 'Ordinaire'}${grave(p) ? ' ' + chip('Grave', 'bad') : ''}</td><td>${e.n}. ${e_(e.nom)}</td><td>${e.ech ? dfr(e.ech) : 'tout au long'}</td><td>${chip(e.etat, e.retard ? 'bad' : 'info')}</td></tr>`).join('')}</tbody></table>` : '<p class="note">Aucune réclamation ouverte.</p>'}</div>`;
+      const i0 = h.indexOf('<div class="toolbar"><span class="sp"></span>');
+      return i0 > 0 ? h.slice(0, i0) + carteComite + suivi + h.slice(i0) : h + carteComite + suivi;
+    };
+  }
+
 })();
 
 /* <<< MODULE SOCLE COMMUN GEC-CI <<< */
