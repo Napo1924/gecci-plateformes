@@ -12,3 +12,7 @@ Base Postgres locale (port 5544, socket /tmp) qui reproduit les tables de produc
 
 fakesupa.js remplace le client Supabase : chaque requête est exécutée dans la base locale sous le rôle
 « authenticated » et l'identité du compte connecté, donc les règles RLS de la migration s'appliquent.
+
+## Lot 3 — preuves par exigence et validation « Conforme »
+
+`node test_lot3.js` (base `t` avec la migration 20261222200000) : un éditeur ne peut ni valider une preuve ni écrire la mention « Conforme » (refus de la base), il dépose les documents sous l’exigence, le contrôle automatique signale les éléments manquants, la soumission suit l’ordre des exigences du chapitre, l’administrateur reçoit la notification, ouvre le dossier, voit le document et confirme « Conforme » ; une preuve validée ne se modifie plus. 28 contrôles.
