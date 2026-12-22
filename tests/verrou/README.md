@@ -28,3 +28,7 @@ fakesupa.js remplace le client Supabase : chaque requête est exécutée dans la
 ## Lot 6 — travail des enfants : évaluer et traiter, Protocole, SSRTE
 
 `node test_lot6.js` (base `t` avec la migration 20261222220000) : registre « aa_systeme » gardé par le module « cas », validation de la procédure réservée à l’administrateur (refus de la base), suivi des exigences 5.1.1 à 5.1.8, procédure signée déposée, soumise puis validée avec sa version (une nouvelle version demande une nouvelle validation), qualification des cas selon les règles ivoiriennes du manuel, enquête détaillée, Protocole de résolution et clôture contrôlée, notifications, documents, passage d’une visite SSRTE à la fiche de cas pré-remplie. 29 contrôles.
+
+## Lot 7 — inspection interne façon FIA et CAPA
+
+`node test_lot7.js` (base `t` avec la migration 20261222230000) : planification de l’échantillon (registre « insp_plan »), affectation avec refus d’un inspecteur du même nom de famille, inspection depuis le plan, attestation d’indépendance, GPS contrôlé (Côte d’Ivoire), photo prouvée par le dépôt, revue puis décision signée sur le statut du membre (1.4.3) et retour au producteur, notification des suspensions, import Excel des inspections avec création des NC, rapport final et auto-évaluation (1.4.2), CAPA des NC (dates, trois « pourquoi », vérificateur différent de l’inspecteur). 26 contrôles.

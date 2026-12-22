@@ -1402,4 +1402,218 @@
     }
   }
 
+  /* =================================================================
+     Lot 7 · inspection interne façon FIA (campagne, affectation,
+     inspection avec GPS et photos, revue, décision signée 1.4.3,
+     retour au producteur, import Excel, rapport final 1.4.2) et
+     suivi complet des non-conformités (CAPA)
+     ================================================================= */
+  if (PAGES.sci && ACT.saveInsp && typeof inspForm === 'function' && REF.check) {
+    if (typeof COLS !== 'undefined' && !COLS.includes('insp_plan')) { COLS.push('insp_plan'); if (!S.data.insp_plan) S.data.insp_plan = []; }
+    const DECISIONS = ['Approuvé', 'Approuvé sous conditions', 'Suspendu des ventes certifiées', 'Exclu'];
+    const SORTES_INS = { photo: 'Photo de la visite', fiche: 'Fiche d’inspection signée', decision: 'Décision signée', autre: 'Autre document' };
+    const SORTES_NC = { preuve: 'Preuve de correction', verification: 'Preuve de vérification', autre: 'Autre document' };
+    const insDe = (id) => (S.data.inspections || []).find(i => i.id === id);
+    const ncsDe = (i) => (S.data.nc || []).filter(n => n.inspection === i.id);
+    const campagne = () => String(S.cfg.campagneDebut || todayISO).slice(0, 4);
+    const gpsOk = (i) => { const la = parseFloat(i.lat), lo = parseFloat(i.lon); return isFinite(la) && isFinite(lo) && la > 4 && la < 11 && lo > -9 && lo < -2; };
+    function suggestion(i) {
+      const n = ncsDe(i).filter(x => !(x.statut === 'Fermé' || x.statut === 'Vérifié efficace'));
+      if (n.some(x => x.gravite === 'Grave')) return 'Suspendu des ventes certifiées';
+      if (n.some(x => x.gravite === 'Majeure')) return 'Suspendu des ventes certifiées';
+      if (n.length) return 'Approuvé sous conditions';
+      return 'Approuvé';
+    }
+    function etape(i) {
+      if (i.decision) return i.retourLe ? { t: 'Retour fait au producteur', k: 'ok' } : { t: 'Décision prise, retour au producteur à faire', k: 'warn' };
+      if (i.revuLe) return { t: 'Revue faite, décision à prendre', k: 'warn' };
+      return { t: 'À revoir par le responsable', k: 'info' };
+    }
+    GX.insSuggestion = suggestion;
+
+    // inspection : GPS en coordonnées, attestation d'indépendance ; photo et GPS se prouvent ensuite par les pièces
+    const IF0 = inspForm;
+    inspForm = function () {
+      let h = IF0();
+      h = h.replace(/<label class="chk"><input type="checkbox" id="i-photo"> Photos datées prises<\/label><label class="chk"><input type="checkbox" id="i-gps"> Point GPS de contrôle relevé<\/label>/,
+        `<label>Latitude du point de contrôle<input class="inp" id="gx-i-lat" placeholder="6.123456"></label><label>Longitude<input class="inp" id="gx-i-lon" placeholder="-5.123456"></label>
+         <label class="chk wide"><input type="checkbox" id="gx-i-indep"> J’atteste que l’inspecteur n’inspecte ni sa famille ni son village et n’achète pas de cacao</label>
+         <p class="note wide">Les photos datées et la fiche signée se déposent dans le dossier de l’inspection, juste après l’enregistrement.</p>`);
+      const pl = S.gxPlanIns; S.gxPlanIns = null;
+      if (pl) { h = h.replace(`<option value="${pl.producteur}">`, `<option value="${pl.producteur}" selected>`).replace('id="i-insp" placeholder', `id="i-insp" value="${e_(pl.inspecteur || '')}" placeholder`); }
+      return h;
+    };
+    const SI0 = ACT.saveInsp;
+    ACT.saveInsp = async function () {
+      if (!chk('gx-i-indep')) return toast('Cochez l’attestation d’indépendance de l’inspecteur.', true);
+      const lat = val('gx-i-lat'), lon = val('gx-i-lon'), prod = val('i-prod'), inspecteur = val('i-insp');
+      if ((lat || lon) && !gpsOk({ lat, lon })) return toast('Coordonnées GPS hors de Côte d’Ivoire : vérifiez la latitude (4 à 11) et la longitude (−9 à −2).', true);
+      const avant = new Set((S.data.inspections || []).map(i => i.id));
+      await SI0.apply(this, arguments);
+      const nv = (S.data.inspections || []).find(i => !avant.has(i.id)); if (!nv) return;
+      const o = { ...nv, lat, lon, gps: gpsOk({ lat, lon }), photo: false, independance: true, statut: 'Réalisée' };
+      try { await GX.ecrireDoc('inspections', o); } catch (x) { return msg('Enregistrement refusé : ' + x.message, true); }
+      const plan = (S.data.insp_plan || []).find(p => p.producteur === prod && p.campagne === campagne() && p.statut !== 'Réalisée');
+      if (plan) { try { await GX.ecrireDoc('insp_plan', { ...plan, statut: 'Réalisée', inspection: o.id, inspecteur: plan.inspecteur || inspecteur, maj: todayISO }); } catch (x) { } }
+      if (S.mode === 'db') ACT.gxInsOuvrir({ dataset: { id: o.id } });
+    };
+
+    // dossier d'une inspection : réponses, NC, pièces, revue, décision signée, retour au producteur
+    ACT.gxInsOuvrir = (el) => {
+      const i = insDe(el.dataset.id); if (!i) return; const d = derive(); const n = ncsDe(i); const peut = canWrite() && S.mode === 'db';
+      const dt = (id, v) => `<input class="inp" type="date" id="${id}" value="${e_(v || '')}">`;
+      const nbNC = Object.values(i.reponses || {}).filter(v => v === 'NC').length, nbC = Object.values(i.reponses || {}).filter(v => v === 'C').length;
+      S.editing = { gxIns: i.id };
+      drawer('Inspection ' + i.id + ' · dossier', `<p><b>${pname(d, i.producteur)}</b><br><span class="note">${dfr(i.date)} · ${e_(i.type)} · inspecteur : ${e_(i.inspecteur)} · ${nbC} conforme(s), ${nbNC} non conforme(s)</span></p>
+        <p>${chip(etape(i).t, etape(i).k)} ${i.photo ? chip('Photo déposée', 'ok') : chip('Photo manquante', 'bad')} ${i.gps ? chip('GPS valable', 'ok') : chip('GPS manquant', 'bad')}</p>
+        <div class="card"><h2>Non-conformités ouvertes par cette inspection</h2>${n.length ? `<table class="gx-t"><tbody>${n.map(x => `<tr class="clk" data-act="editNC" data-id="${e_(x.id)}"><td class="code">${e_(x.id)}</td><td>${e_(x.constat)}</td><td>${chip(e_(x.gravite), x.gravite === 'Mineure' ? 'warn' : 'bad')}</td><td>${e_(x.statut)}</td></tr>`).join('')}</tbody></table>` : '<p class="note">Aucune.</p>'}</div>
+        <div class="card"><h2>Preuves</h2>${GX.listeHTML(i.pieces, SORTES_INS)}<div class="toolbar" style="margin-top:8px">${selSorte('gx-s-ins', SORTES_INS)}<button class="btn small" data-act="gxInsPiece" ${peut ? '' : 'disabled'}>Ajouter un fichier</button></div>
+        <div class="form"><label>Latitude<input class="inp" id="gx-ins-lat" value="${e_(i.lat || '')}"></label><label>Longitude<input class="inp" id="gx-ins-lon" value="${e_(i.lon || '')}"></label></div></div>
+        <div class="card"><h2>Revue par le responsable du système</h2><div class="form"><label>Revue faite le${dt('gx-ins-revuLe', i.revuLe)}</label><label>Par<input class="inp" id="gx-ins-revuPar" value="${e_(i.revuPar || '')}"></label>
+        <label class="wide">Remarques de la revue<textarea class="inp" id="gx-ins-revue" rows="2">${e_(i.revue || '')}</textarea></label></div></div>
+        <div class="card"><h2>Décision sur le statut du membre <span class="sub">exigence 1.4.3</span></h2><p class="note">Suggestion selon la grille de sanctions : <b>${e_(suggestion(i))}</b>. Le comité ou le responsable des approbations décide.</p>
+        <div class="form"><label>Décision${selH('gx-ins-dec', ['', ...DECISIONS], i.decision || '')}</label><label>Décidée le${dt('gx-ins-decLe', i.decisionLe)}</label>
+        <label class="wide">Signée par (nom et fonction)<input class="inp" id="gx-ins-decPar" value="${e_(i.decisionPar || '')}"></label><label class="wide">Motif<textarea class="inp" id="gx-ins-motif" rows="2">${e_(i.motif || '')}</textarea></label></div></div>
+        <div class="card"><h2>Retour au producteur</h2><div class="form"><label>Résultats expliqués au producteur le${dt('gx-ins-retour', i.retourLe)}</label>
+        <label class="wide">Plan d’amélioration convenu avec lui<textarea class="inp" id="gx-ins-plan" rows="2">${e_(i.planAmelioration || '')}</textarea></label></div></div>`, 'gxInsSave');
+    };
+    GX.ouvrirRef.sci = (id) => ACT.gxInsOuvrir({ dataset: { id } });
+    ACT.gxInsSave = async () => {
+      const i = insDe(S.editing && S.editing.gxIns); if (!i) return closeDrawer();
+      const lat = val('gx-ins-lat'), lon = val('gx-ins-lon');
+      if ((lat || lon) && !gpsOk({ lat, lon })) return toast('Coordonnées GPS hors de Côte d’Ivoire.', true);
+      const o = { ...i, lat, lon, gps: gpsOk({ lat, lon }), revuLe: val('gx-ins-revuLe'), revuPar: val('gx-ins-revuPar'), revue: val('gx-ins-revue'), decision: val('gx-ins-dec'), decisionLe: val('gx-ins-decLe'), decisionPar: val('gx-ins-decPar'), motif: val('gx-ins-motif'), retourLe: val('gx-ins-retour'), planAmelioration: val('gx-ins-plan'), maj: todayISO };
+      if (o.decision && !o.revuLe) return toast('La revue par le responsable vient avant la décision.', true);
+      if (o.decision && (!o.decisionLe || !o.decisionPar)) return toast('Une décision est datée et signée : indiquez la date et qui la signe.', true);
+      if (o.decision && o.decision !== 'Approuvé' && !o.motif) return toast('Écrivez le motif de la décision.', true);
+      if (o.retourLe && !o.decision) return toast('Le retour au producteur suit la décision.', true);
+      try { await GX.ecrireDoc('inspections', o); } catch (x) { return msg('Enregistrement refusé : ' + x.message, true); }
+      msg('Inspection ' + i.id + ' enregistrée.'); closeDrawer();
+      if (o.decision && o.decision !== i.decision && /Suspendu|Exclu/.test(o.decision) && GX.role !== 'admin') GX.notifier({ type: 'inspection', titre: `Inspection ${i.id} : ${o.decision}`, detail: `Membre ${i.producteur}. ${o.motif}`.slice(0, 900), page: 'sci', ref: i.id });
+    };
+    ACT.gxInsPiece = async () => {
+      const i = insDe(S.editing && S.editing.gxIns); if (!i) return;
+      const sorte = (document.getElementById('gx-s-ins') || {}).value || 'autre';
+      const fs = await GX.choisir(sorte === 'photo' ? '.jpg,.jpeg,.png,.webp' : '.pdf,.jpg,.jpeg,.png,.webp,.doc,.docx', true); if (!fs.length) return;
+      const pieces = (i.pieces || []).slice(); let ok = 0;
+      for (const f of fs) { if (sorte === 'photo' && !/^image\//.test(f.type || '') && !/\.(jpe?g|png|webp)$/i.test(f.name)) { msg(`« ${f.name} » n’est pas une photo.`, true); continue; } try { pieces.push({ ...(await GX.envoyer('inspections', i.id, f)), sorte }); ok++; } catch (x) { msg(x.message || String(x), true); } }
+      if (!ok) return;
+      const o = { ...i, pieces, photo: pieces.some(p => p.sorte === 'photo'), maj: todayISO };
+      try { await GX.ecrireDoc('inspections', o); msg(ok + ' document(s) ajouté(s).'); ACT.gxInsOuvrir({ dataset: { id: i.id } }); } catch (x) { msg('Enregistrement refusé : ' + x.message, true); }
+    };
+
+    // campagne : planification de l'échantillon et affectation des inspecteurs
+    ACT.gxPlanifier = async () => {
+      const d = derive(); const deja = new Set((S.data.insp_plan || []).filter(p => p.campagne === campagne()).map(p => p.producteur)); const fait = new Set(d.inspected);
+      const a = d.sample.filter(x => !deja.has(x.p.id) && !fait.has(x.p.id)); if (!a.length) return msg('Tout l’échantillon de la campagne est déjà planifié ou inspecté.');
+      let n = 0; for (const x of a) { try { await GX.ecrireDoc('insp_plan', { id: 'PLAN-' + campagne() + '-' + x.p.id, campagne: campagne(), producteur: x.p.id, motif: (x.r || []).join(', ') || 'Tirage au hasard', statut: 'Planifiée', inspecteur: '', prevuLe: '', maj: todayISO }); n++; } catch (x2) { msg('Enregistrement refusé : ' + x2.message, true); break; } }
+      msg(n + ' inspection(s) planifiée(s).'); render();
+    };
+    ACT.gxAffecter = async (el) => {
+      const p = (S.data.insp_plan || []).find(x => x.id === el.dataset.id); if (!p) return;
+      const ins = (document.getElementById('gx-aff-' + p.id) || {}).value || ''; const le = (document.getElementById('gx-le-' + p.id) || {}).value || '';
+      const m = (S.data.producteurs || []).find(x => x.id === p.producteur) || {};
+      if (ins && m.nom && GX.norm(ins).split(' ').includes(GX.norm(m.nom))) return toast('Même nom de famille que le membre : choisissez un autre inspecteur.', true);
+      try { await GX.ecrireDoc('insp_plan', { ...p, inspecteur: ins, prevuLe: le, statut: ins ? 'Assignée' : 'Planifiée', maj: todayISO }); msg('Inspection de ' + p.producteur + (ins ? ' confiée à ' + ins : ' sans inspecteur') + '.'); render(); } catch (x) { msg('Enregistrement refusé : ' + x.message, true); }
+    };
+    ACT.gxInspecter = (el) => { const p = (S.data.insp_plan || []).find(x => x.id === el.dataset.id); if (!p) return; S.gxPlanIns = p; ACT.newInsp(); };
+
+    // import Excel des inspections (fiches de terrain ou export d'une application mobile)
+    const CH_INS = [
+      { k: 'producteur', l: 'Membre (code ou nom)', requis: true, syn_col: ['code producteur', 'code membre', 'producteur', 'membre', 'nom du producteur'] },
+      { k: 'date', l: 'Date de l’inspection', type: 'date', requis: true, syn_col: ['date', 'date inspection', 'date de visite'] },
+      { k: 'inspecteur', l: 'Inspecteur', requis: true, syn_col: ['inspecteur', 'nom inspecteur', 'agent'] },
+      { k: 'type', l: 'Type', type: 'choix', options: ['Initiale', 'Annuelle', 'Non annoncée', 'Suivi de NC', 'Contre-visite GEC-CI'], syn: { Annuelle: ['annuel', 'routine'], 'Non annoncée': ['inopinee', 'surprise'] } },
+      { k: 'lat', l: 'Latitude', syn_col: ['latitude', 'lat', 'gps lat'] },
+      { k: 'lon', l: 'Longitude', syn_col: ['longitude', 'lon', 'long', 'gps lon'] },
+      ...REF.check.map(q => ({ k: 'q_' + q.k, l: q.k + ' · ' + q.q.slice(0, 70), syn_col: [q.k.toLowerCase(), GX.norm(q.q).slice(0, 40)] })),
+    ];
+    const repNorm = (v) => { const s = GX.norm(v); if (!s) return ''; if (/^(c|oui|conforme|yes|ok)$/.test(s)) return 'C'; if (/^(nc|non|non conforme|no)$/.test(s)) return 'NC'; if (/^(na|n a|sans objet|non applicable)$/.test(s)) return 'NA'; return null; };
+    ACT.gxImpIns = () => {
+      if (!(S.data.producteurs || []).length) return msg('Importez d’abord les membres (GMR).', true);
+      GX.importer({ titre: 'Importer des inspections internes', cle: 'inspections', champs: CH_INS, feuille: /inspect|controle|fia/i,
+        preparer: () => { const mem = new Map(), nom = new Map(); S.data.producteurs.forEach(p => { mem.set(p.id, p); nom.set(GX.norm(p.nom + ' ' + p.prenoms), p); }); return { mem, nom, liste: S.data.inspections.slice(), ncs: S.data.nc.slice() }; },
+        construire: (o, c) => {
+          const k = String(o.producteur).trim(); const p = c.mem.get(k) || c.nom.get(GX.norm(k)); if (!p) throw new Error(`membre « ${k} » introuvable`);
+          const reponses = {}; for (const q of REF.check) { const v = o['q_' + q.k]; if (v == null || v === '') continue; const r = repNorm(v); if (r == null) throw new Error(`réponse « ${v} » illisible au point ${q.k} (C, NC ou NA)`); reponses[q.k] = r; }
+          if (!Object.keys(reponses).length) throw new Error('aucune réponse aux points de contrôle');
+          const id = nextId(c.liste, 'INS-' + String(o.date).slice(0, 4) + '-', 4);
+          const rec = { id, date: o.date, type: o.type || 'Annuelle', producteur: p.id, inspecteur: String(o.inspecteur).trim(), photo: false, lat: o.lat || '', lon: o.lon || '', gps: gpsOk(o), reponses, statut: 'Réalisée', importe: true };
+          c.liste.push(rec);
+          const ncs = Object.entries(reponses).filter(([, v]) => v === 'NC').map(([qk]) => { const q = REF.check.find(x => x.k === qk); const nc = { id: nextId(c.ncs, `NC-${String(o.date).slice(0, 4)}-`, 4), date: o.date, producteur: p.id, source: 'Inspection', inspection: id, exigence: 'CHECK-RA-01 ' + qk + ' · ' + q.dom, constat: q.q + ' : non respecté', gravite: 'Mineure', echeance: addDays(o.date, ncDelay('Mineure')), action: '', responsable: 'Responsable du système', statut: 'Ouvert', inspecteur: rec.inspecteur }; c.ncs.push(nc); return nc; });
+          return { rec: { ins: rec, ncs } };
+        },
+        ecrire: async (r) => { await GX.ecrireDoc('inspections', r.ins); for (const n of r.ncs) await GX.ecrireDoc('nc', n); },
+        apres: (b) => { msg(`${b.total - b.echecs.length} inspection(s) importée(s). Les non-conformités créées sont « mineures » par défaut : ajustez leur gravité.`); if (GX.role !== 'admin') GX.notifier({ type: 'import', titre: `Import de ${b.total - b.echecs.length} inspection(s)`, detail: `Par ${GX.email}.`, page: 'sci' }); },
+      });
+    };
+
+    // rapport final d'inspection interne et auto-évaluation (1.4.2, 1.4.3)
+    function rapportHTML() {
+      const d = derive(); const I = (S.data.inspections || []).filter(i => String(i.date).slice(0, 4) === campagne());
+      const doms = {}; I.forEach(i => Object.entries(i.reponses || {}).forEach(([k, v]) => { const q = REF.check.find(x => x.k === k); if (!q || v === 'NA') return; const D = doms[q.dom] = doms[q.dom] || { c: 0, n: 0 }; D.n++; if (v === 'C') D.c++; }));
+      const dec = {}; I.forEach(i => { const k = i.decision || 'Sans décision'; dec[k] = (dec[k] || 0) + 1; });
+      return `<div class="gx-pv"><div class="gx-pv-h"><div><b>${e_(S.cfg.structure || '')}</b><br><span>${e_(S.cfg.code || '')}</span></div><div style="text-align:right"><b>Campagne ${e_(campagne())}</b><br><span>PR-INS-RA-01 · exigences 1.4.1 à 1.4.3</span></div></div>
+        <h2>Rapport final d’inspection interne et auto-évaluation</h2>
+        <p>${I.length} inspection(s) sur un échantillon de ${d.target} membre(s) ; ${d.sample.filter(x => d.inspected.includes(x.p.id)).length} membre(s) de l’échantillon inspecté(s).</p>
+        <h3>Conformité par domaine</h3><table class="gx-t"><thead><tr><th>Domaine</th><th>Points vérifiés</th><th>Conformes</th></tr></thead><tbody>${Object.entries(doms).map(([k, v]) => `<tr><td>${e_(k)}</td><td>${v.n}</td><td>${v.n ? Math.round(100 * v.c / v.n) : 0} %</td></tr>`).join('') || '<tr><td colspan="3">Aucune réponse.</td></tr>'}</tbody></table>
+        <h3>Décisions sur le statut des membres</h3><p>${Object.entries(dec).map(([k, v]) => `${e_(k)} : ${v}`).join(' · ') || '—'}</p>
+        <table class="gx-t"><thead><tr><th>Inspection</th><th>Membre</th><th>Date</th><th>NC</th><th>Décision</th><th>Signée par</th><th>Retour</th></tr></thead><tbody>${I.map(i => `<tr><td>${e_(i.id)}</td><td>${e_(i.producteur)}</td><td>${dfr(i.date)}</td><td>${ncsDe(i).length}</td><td>${e_(i.decision || '—')}</td><td>${e_(i.decisionPar || '—')}${i.decisionLe ? ' · ' + dfr(i.decisionLe) : ''}</td><td>${i.retourLe ? dfr(i.retourLe) : '—'}</td></tr>`).join('')}</tbody></table>
+        <div class="gx-pv-sig"><div>Le responsable du système interne<br><br><br>${e_(S.cfg.rsi || '')}</div><div>Le comité des approbations et sanctions<br><br><br></div><div>Le président du conseil d’administration<br><br><br></div></div>
+        <p class="gx-muted">Rapport établi automatiquement par GEC-CI Pro le ${new Date().toLocaleDateString('fr-FR')} à partir des inspections enregistrées. Il sert de base à l’auto-évaluation annuelle (1.4.2).</p></div>`;
+    }
+    GX.rapportInspection = rapportHTML;
+    ACT.gxRapportIns = () => { const w = window.open('', '_blank'); if (!w) return msg('Autorisez l’ouverture de fenêtres pour imprimer le rapport.', true); w.document.write(`<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>Rapport inspection interne ${campagne()}</title><style>body{font-family:Arial,sans-serif;color:#0A1628;margin:24px}.gx-t{width:100%;border-collapse:collapse;font-size:12px}.gx-t th,.gx-t td{border:1px solid #ccd3dc;padding:5px;text-align:left}.gx-pv-h{display:flex;justify-content:space-between;border-bottom:2px solid #D9B23A;padding-bottom:8px}.gx-pv h2{text-align:center}.gx-pv-sig{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-top:22px;text-align:center}.gx-muted{color:#5b6b7f;font-size:12px}</style></head><body>${rapportHTML()}</body></html>`); w.document.close(); setTimeout(() => { try { w.focus(); w.print(); } catch (x) { } }, 300); };
+
+    const PS0 = PAGES.sci;
+    PAGES.sci = function (d) {
+      let h = String(PS0.apply(this, arguments)); if (/Module réservé/.test(h)) return h;
+      h = h.replace(/<tr><td class="code">(INS-[^<]+)<\/td>([\s\S]*?)<\/tr>/g, (m, id, mid) => { const i = insDe(id); if (!i) return m; return `<tr class="clk" tabindex="0" data-act="gxInsOuvrir" data-id="${e_(id)}"><td class="code">${id}</td>${mid.replace(/<td>(?:<span class="chip ok">Photo \+ GPS<\/span>|<span class="chip warn">Preuve incomplète<\/span>)<\/td>$/, '')}<td>${i.photo && i.gps ? chip('Photo + GPS', 'ok') : chip('Preuve incomplète', 'warn')}<div>${chip(etape(i).t, etape(i).k)}</div>${i.decision ? `<div class="note">${e_(i.decision)}</div>` : ''}</td></tr>`; });
+      h = h.replace('<button class="btn primary" data-act="newInsp"', `<button class="btn" data-act="gxImpIns" ${canWrite() && S.mode === 'db' ? '' : 'disabled'}>Importer des inspections (Excel)</button><button class="btn" data-act="gxRapportIns">Rapport final</button><button class="btn primary" data-act="newInsp"`);
+      const P = (S.data.insp_plan || []).filter(p => p.campagne === campagne());
+      const cnt = (s) => P.filter(p => p.statut === s).length; const I = (S.data.inspections || []).filter(i => String(i.date).slice(0, 4) === campagne());
+      const insps = d.inspecteurs || [];
+      const plan = `<div class="card"><h2>Campagne ${e_(campagne())} : planification et suivi <span class="sub">${P.length} planifiée(s) · ${cnt('Assignée')} assignée(s) · ${cnt('Réalisée')} réalisée(s) · ${I.filter(i => i.revuLe).length} revue(s) · ${I.filter(i => i.decision).length} décision(s) · ${I.filter(i => i.retourLe).length} retour(s) au producteur</span></h2>
+        <div class="toolbar"><button class="btn" data-act="gxPlanifier" ${canWrite() && S.mode === 'db' ? '' : 'disabled'}>Planifier l’échantillon</button></div>
+        ${P.length ? `<div class="gx-scroll"><table class="gx-t"><thead><tr><th>Membre</th><th>Motif</th><th>Inspecteur</th><th>Prévue le</th><th>État</th><th></th></tr></thead><tbody>${P.map(p => `<tr><td>${pname(d, p.producteur)}</td><td>${e_(p.motif || '')}</td><td>${p.statut === 'Réalisée' ? e_(p.inspecteur || '') : `<select class="inp" id="gx-aff-${e_(p.id)}"><option value="">—</option>${insps.map(n => `<option ${n === p.inspecteur ? 'selected' : ''}>${e_(n)}</option>`).join('')}</select>`}</td><td>${p.statut === 'Réalisée' ? (p.prevuLe ? dfr(p.prevuLe) : '') : `<input class="inp" type="date" id="gx-le-${e_(p.id)}" value="${e_(p.prevuLe || '')}">`}</td><td>${chip(e_(p.statut), p.statut === 'Réalisée' ? 'ok' : p.statut === 'Assignée' ? 'info' : 'warn')}</td><td>${p.statut === 'Réalisée' ? (p.inspection ? `<button class="btn small" data-act="gxInsOuvrir" data-id="${e_(p.inspection)}">Dossier</button>` : '') : `<button class="btn small" data-act="gxAffecter" data-id="${e_(p.id)}" ${canWrite() ? '' : 'disabled'}>Affecter</button> <button class="btn small" data-act="gxInspecter" data-id="${e_(p.id)}" ${canWrite() ? '' : 'disabled'}>Inspecter</button>`}</td></tr>`).join('')}</tbody></table></div>` : '<p class="note">Aucune inspection planifiée : le bouton crée une ligne par membre de l’échantillon prioritaire.</p>'}</div>`;
+      const i0 = h.indexOf('<div class="toolbar"><h2 style="margin:0;font-size:17px">Inspections</h2>');
+      return i0 > 0 ? h.slice(0, i0) + plan + h.slice(i0) : h + plan;
+    };
+
+    // non-conformités : CAPA complet (correction, analyse des causes, action corrective, vérification, documents)
+    if (typeof ncForm === 'function' && ACT.saveNC) {
+      const NF0 = ncForm;
+      ncForm = function (n) {
+        let h = NF0(n); n = n || {};
+        const dt = (id, v) => `<input class="inp" type="date" id="${id}" value="${e_(v || '')}">`;
+        const capa = `<div class="card"><h2>CAPA <span class="sub">correction, causes, action corrective, efficacité</span></h2><div class="form">
+          <label>Correction immédiate faite le${dt('gx-nc-corrLe', n.correctionLe)}</label><label>Action corrective terminée le${dt('gx-nc-actLe', n.actionLe)}</label>
+          <label class="wide">Pourquoi n° 1 (cause directe)<input class="inp" id="gx-nc-p1" value="${e_((n.pourquoi || [])[0] || '')}"></label>
+          <label class="wide">Pourquoi n° 2<input class="inp" id="gx-nc-p2" value="${e_((n.pourquoi || [])[1] || '')}"></label>
+          <label class="wide">Pourquoi n° 3 (cause profonde)<input class="inp" id="gx-nc-p3" value="${e_((n.pourquoi || [])[2] || '')}"></label></div>
+          ${n.inspection ? `<p class="note">Ouverte par l’inspection <a data-act="gxInsOuvrir" data-id="${e_(n.inspection)}" style="cursor:pointer;text-decoration:underline">${e_(n.inspection)}</a></p>` : ''}
+          ${n.id ? `${GX.listeHTML(n.pieces, SORTES_NC)}<div class="toolbar" style="margin-top:8px">${selSorte('gx-s-nc', SORTES_NC)}<button class="btn small" data-act="gxNcPiece" ${canWrite() && S.mode === 'db' ? '' : 'disabled'}>Ajouter un fichier</button></div>` : ''}</div>`;
+        return h.replace(/<\/div>(\s*)(\$\{|<p class="note">Auteur du constat|$)/, (m, sp, rest) => '</div>' + capa + sp + rest);
+      };
+      ACT.saveNC = async () => {
+        const ed = S.editing; const st = val('n-st'); const g = val('n-grav'); const date = ed?.date || todayISO; const closing = st === 'Fermé' || st === 'Vérifié efficace';
+        if (!val('n-const')) return toast('Décrivez le constat.', true);
+        if (closing && !val('n-prv') && !((ed && ed.pieces) || []).some(p => p.sorte === 'preuve')) return toast('Clôture refusée : joignez la preuve de correction.', true);
+        if (closing && !val('n-ver')) return toast('Indiquez le vérificateur qui a constaté la correction.', true);
+        if (closing && ed?.inspecteur && val('n-ver').toLowerCase() === ed.inspecteur.toLowerCase()) return toast('Le vérificateur doit être différent de l’auteur du constat.', true);
+        if (closing && !(val('gx-nc-corrLe') && (val('n-cause') || val('gx-nc-p1')))) return toast('Clôture refusée : indiquez la date de correction et la cause.', true);
+        if (st === 'Vérifié efficace' && !val('n-eff')) return toast('Indiquez la date de vérification de l’efficacité.', true);
+        const n = { ...(ed || {}), id: ed?.id || nextId(S.data.nc, `NC-${yearOf(date)}-`, 4), date, source: ed?.source || val('n-src'), producteur: val('n-prod'), exigence: val('n-exi'), gravite: g, constat: val('n-const'), cause: val('n-cause'), action: val('n-act'), responsable: val('n-resp'), echeance: val('n-ech') || addDays(date, ncDelay(g)), statut: st, verificateur: val('n-ver'), efficacite: val('n-eff'), preuve: val('n-prv'), cloture: closing ? (ed?.cloture || todayISO) : '',
+          correctionLe: val('gx-nc-corrLe'), actionLe: val('gx-nc-actLe'), pourquoi: [val('gx-nc-p1'), val('gx-nc-p2'), val('gx-nc-p3')], maj: todayISO };
+        if (await put('nc', n)) { toast('NC ' + n.id + ' enregistrée.' + (g !== 'Mineure' && !closing && n.producteur ? ' Ventes certifiées du membre suspendues.' : '')); closeDrawer(); }
+      };
+      ACT.gxNcPiece = async () => {
+        const ed = S.editing; if (!ed || !ed.id) return; const cur = (S.data.nc || []).find(x => x.id === ed.id) || ed;
+        const sorte = (document.getElementById('gx-s-nc') || {}).value || 'autre';
+        const r = await ajouterPieces('nc', cur, sorte); if (r) ACT.editNC({ dataset: { id: r.id } });
+      };
+      GX.ouvrirRef.nc = (id) => ACT.editNC({ dataset: { id } });
+    }
+  }
+
 })();
