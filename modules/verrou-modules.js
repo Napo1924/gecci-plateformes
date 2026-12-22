@@ -280,7 +280,8 @@
     const G0 = openGroup;
     openGroup = async function (g) {
       await charger(sb, g.id, g.role);
-      ['parametres', 'equipe'].forEach(k => garder(k, () => bloque(k) ? k : null));
+      // Pages fermées en entier : Paramètres, Équipe, IA GECI et tout module du catalogue qui a sa propre page.
+      VM.cat.filter(x => !x.module.startsWith('reg_') && x.module !== 'diag' && (x.module in PAGES)).forEach(x => garder(x.module, () => bloque(x.module) ? x.module : null));
       garderRapportDiag();
       garder('doc', (code) => regBloque(code));
       const R0 = garde.registres || PAGES.registres;
