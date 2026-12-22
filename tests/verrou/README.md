@@ -20,3 +20,7 @@ fakesupa.js remplace le client Supabase : chaque requête est exécutée dans la
 ## Lot 4 — formations : preuves obligatoires et PV automatique
 
 `node test_lot4.js` : création d’une session puis ouverture immédiate de son dossier, blocage d’une nouvelle session tant que la liste de présence signée et la photo de la précédente ne sont pas déposées, refus d’un PDF comme photo, dossier complet et notification à l’administrateur, cochage des présents depuis un fichier Excel (code ou nom), observations, onglet « Procès-verbaux (PV) » généré automatiquement et impression. 23 contrôles. Pas de migration.
+
+## Lot 5 — réclamations : comité et Protocole de résolution
+
+`node test_lot5.js` (base `t` avec la migration 20261222210000) : registre « plaintes_comite » gardé par le module Réclamations, comité (représentants des membres, formation, femmes, canaux), bascule automatique vers le Protocole de résolution de l’Annexe sociale v1.3 pour les atteintes aux droits, 6 étapes et échéances (48 h, 48 h, 4, 12 et 52 semaines ; 10 et 50 semaines après un audit), test de gravité à 4 questions, notification à l’administrateur, clôture refusée sans corrections, causes, suivi, retour au plaignant et protection contre les représailles, procédure ordinaire 7 et 30 jours avec retard signalé, documents. 24 contrôles.
