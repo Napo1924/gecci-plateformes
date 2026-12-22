@@ -23192,12 +23192,11 @@ const SAS_IND = {
      ================================================================= */
   // plateforme Rainforest Alliance seulement : Fairtrade garde son propre référentiel (lot 10)
   if ('ra' === 'ra' && PAGES.exigences && PAGES.documents && PAGES.concordance && document.getElementById('ra14')) {
-    if (typeof COLS !== 'undefined' && !COLS.includes('politiques')) { COLS.push('politiques'); if (!S.data.politiques) S.data.politiques = []; }
     let ITEMS9 = []; try { ITEMS9 = JSON.parse(document.getElementById('ra14').textContent).items || []; } catch (x) { }
     const CH9 = { '1': 'Gestion', '2': 'Traçabilité', '3': 'Revenu et responsabilité partagée', '4': 'Agriculture', '5': 'Social', '6': 'Environnement', 'R': 'Règlement européen (RDUE)' };
     // navigation : référentiel complet et politiques du cacao en tête du groupe « Référentiel »
     const gRef = NAV.find(g => g[0] === 'Référentiel');
-    if (gRef && !gRef[1].some(x => x[0] === 'referentiel')) gRef[1].unshift(['referentiel', 'Référentiel RA v1.4 (144 exigences)', 'book'], ['politiques', 'Politiques cacao Côte d’Ivoire', 'flag']);
+    if (gRef && !gRef[1].some(x => x[0] === 'referentiel')) gRef[1].unshift(['referentiel', 'Référentiel RA v1.4 (144 exigences)', 'book']);
 
     // ----- référentiel : lecture des exigences officielles -----
     PAGES.referentiel = () => {
@@ -23276,37 +23275,6 @@ const SAS_IND = {
       return i0 > 0 ? h.slice(0, i0) + bloc + h.slice(i0) : h + bloc;
     };
 
-    // ----- politiques du cacao en Côte d'Ivoire et règles de certification -----
-    const SECTIONS_POL = [['1.6 Contexte', 'Campagne 2026-2027, prix, calendrier, carte du producteur et SNT, ARS 1000, aires protégées'], ['1.7 Règlement européen', 'Règlement européen sur la déforestation (RDUE)'], ['1.2 Calendrier', 'Calendrier de transition Rainforest Alliance'], ['1.1 Les documents', 'Documents Rainforest Alliance qui font foi'], ['1.5 La prime', 'Prime cacao Rainforest Alliance']];
-    const POL = () => (S.data.politiques || []).slice().sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
-    PAGES.politiques = () => {
-      const tab = S.gxPolTab || 'manuel';
-      const md = (title) => { try { const t = section(MD.main, title); return t ? renderMd(t).html : ''; } catch (x) { return ''; } };
-      const legal = REF.legal && REF.legal.rows ? refTable(REF.legal) : '';
-      const corpsManuel = SECTIONS_POL.map(([t, l]) => { const h = md(t); return h ? `<div class="card"><h2>${e_(l)} <span class="sub">manuel GEC-CI, ${e_(t.split(' ')[0])}</span></h2><div class="read" style="max-height:460px;overflow:auto">${h}</div></div>` : ''; }).join('') + (legal ? `<div class="card"><h2>Cadre légal ivoirien du travail des enfants <span class="sub">manuel GEC-CI, 4.5</span></h2>${legal}</div>` : '');
-      const L = POL();
-      const corpsVeille = `<div class="toolbar"><span class="sp"></span><button class="btn primary" data-act="gxPol" ${canWrite() ? '' : 'disabled'}>+ Texte ou décision</button></div>` + (L.length ? `<table class="gx-t"><thead><tr><th>Date</th><th>Texte ou décision</th><th>Organisme</th><th>Effet pour la coopérative</th><th>État</th></tr></thead><tbody>${L.map(p => `<tr class="clk" tabindex="0" data-act="gxPol" data-id="${e_(p.id)}"><td>${p.date ? dfr(p.date) : '—'}</td><td><b>${e_(p.titre)}</b>${p.reference ? `<div class="note">${e_(p.reference)}</div>` : ''}</td><td>${e_(p.organisme || '')}</td><td>${e_(p.effet || '')}</td><td>${p.validation ? chip('Vérifié · ' + e_(p.validation.par), 'ok') : chip('À CONFIRMER', 'bad')}</td></tr>`).join('')}</tbody></table>` : '<p class="note">Aucun texte enregistré. Ajoutez chaque nouvelle décision (prix, calendrier, arrêté, règle Rainforest Alliance) avec le texte officiel joint : l’administrateur la marque « Vérifié » après lecture.</p>');
-      return phead('Référentiel · politiques publiques et règles de certification', 'Politiques du cacao en Côte d’Ivoire et règles de certification', 'Ce que la coopérative doit appliquer en plus de la norme : décisions du Conseil du Café-Cacao, carte du producteur et SNT, ARS 1000, règlement européen, cadre légal ivoirien. Le contenu vient du manuel GEC-CI et de ses sources. Tout nouveau texte reste « À CONFIRMER » tant que l’administrateur ne l’a pas vérifié sur le texte officiel joint.', 'concordance',
-        `${chip(L.filter(p => p.validation).length + ' texte(s) vérifié(s)', 'ok')}${chip(L.filter(p => !p.validation).length + ' à confirmer', L.some(p => !p.validation) ? 'bad' : '')}`) +
-        `<div class="gx-tabs"><button type="button" data-act="gxPolTab" data-t="manuel" class="${tab === 'manuel' ? 'on' : ''}">Ce que dit le manuel</button><button type="button" data-act="gxPolTab" data-t="veille" class="${tab === 'veille' ? 'on' : ''}">Veille réglementaire</button><button type="button" data-act="gxPolTab" data-t="confirmer" class="${tab === 'confirmer' ? 'on' : ''}">Points à confirmer</button></div>` +
-        (tab === 'manuel' ? corpsManuel : tab === 'veille' ? `<div class="card">${corpsVeille}</div>` : `<div class="card"><p class="note">Registre complet des points à confirmer du manuel (4.27).</p><button class="btn" data-go="confirmer">Ouvrir les points à confirmer</button></div>`);
-    };
-    ACT.gxPolTab = (el) => { S.gxPolTab = el.dataset.t; render(); };
-    const SORTES_POL = { officiel: 'Texte officiel', communique: 'Communiqué', autre: 'Autre document' };
-    ACT.gxPol = (el) => {
-      const p = el && el.dataset && el.dataset.id ? (S.data.politiques || []).find(x => x.id === el.dataset.id) : null; const x = p || {}; S.editing = { gxPol: p ? p.id : null };
-      drawer(p ? p.titre : 'Nouveau texte ou décision', `<div class="form"><label class="wide">Titre<input class="inp" id="gx-pol-t" value="${e_(x.titre || '')}"></label>
-        <label>Date du texte<input class="inp" type="date" id="gx-pol-d" value="${e_(x.date || '')}"></label><label>Organisme${selH('gx-pol-o', ['', 'Conseil du Café-Cacao', 'Gouvernement de Côte d’Ivoire', 'Rainforest Alliance', 'Union européenne', 'Organisme certificateur', 'Autre'], x.organisme || '')}</label>
-        <label class="wide">Référence (numéro, arrêté, lien vers la source)<input class="inp" id="gx-pol-r" value="${e_(x.reference || '')}"></label>
-        <label class="wide">Effet pour la coopérative<textarea class="inp" id="gx-pol-e" rows="2">${e_(x.effet || '')}</textarea></label></div>
-        ${p ? `<div class="card"><h2>Texte officiel</h2>${GX.listeHTML(p.pieces, SORTES_POL)}<div class="toolbar" style="margin-top:8px">${selSorte('gx-s-pol', SORTES_POL)}<button class="btn small" data-act="gxPolPiece" ${canWrite() && S.mode === 'db' ? '' : 'disabled'}>Ajouter un fichier</button></div></div>
-        <p>${p.validation ? chip('Vérifié par ' + e_(p.validation.par) + ' le ' + dfr(String(p.validation.le).slice(0, 10)), 'ok') : chip('À CONFIRMER AUPRÈS DE L’ORGANISME COMPÉTENT AVANT MISE EN ŒUVRE OU AUDIT', 'bad')}</p>` : ''}`,
-        'gxPolSave', p && GX.role === 'admin' && !p.validation ? `<button class="btn" data-act="gxPolValider" ${(p.pieces || []).some(q => q.sorte === 'officiel') ? '' : 'disabled'}>Marquer « Vérifié »</button>` : '');
-    };
-    const lirePol = () => { const id0 = S.editing && S.editing.gxPol; const p = id0 ? (S.data.politiques || []).find(x => x.id === id0) : null; return { ...(p || {}), id: p ? p.id : nextId(S.data.politiques || [], 'POL-', 4), titre: val('gx-pol-t'), date: val('gx-pol-d'), organisme: val('gx-pol-o'), reference: val('gx-pol-r'), effet: val('gx-pol-e'), maj: todayISO }; };
-    ACT.gxPolSave = async () => { const o = lirePol(); if (!o.titre) return toast('Indiquez le titre du texte.', true); try { await GX.ecrireDoc('politiques', o); msg('Texte enregistré : il reste « À CONFIRMER » jusqu’à sa vérification.'); closeDrawer(); } catch (x) { msg('Enregistrement refusé : ' + x.message, true); } };
-    ACT.gxPolPiece = async () => { const o = lirePol(); const sorte = (document.getElementById('gx-s-pol') || {}).value || 'autre'; const r = await ajouterPieces('politiques', o, sorte); if (r) ACT.gxPol({ dataset: { id: r.id } }); };
-    ACT.gxPolValider = async () => { if (GX.role !== 'admin') return msg('Seul l’administrateur vérifie un texte.', true); const o = lirePol(); o.validation = { par: GX.email || '', le: new Date().toISOString() }; try { await GX.ecrireDoc('politiques', o); msg('Texte marqué « Vérifié ».'); ACT.gxPol({ dataset: { id: o.id } }); } catch (x) { msg('Enregistrement refusé : ' + x.message, true); } };
   }
 
   /* =================================================================
@@ -23314,7 +23282,7 @@ const SAS_IND = {
      RSPO, Hévéa) : version déposée, soumission, approbation par
      l'administrateur seulement (contrôlée par la base), revue annuelle
      ================================================================= */
-  if ((PF === 'ra' || F === 'palm') && PAGES.documents && typeof REF !== 'undefined' && Array.isArray(REF.docs) && REF.docs.length) {
+  if ((PF === 'ra' || PF === 'ft' || F === 'palm') && PAGES.documents && typeof REF !== 'undefined' && Array.isArray(REF.docs) && REF.docs.length) {
     // ----- système documentaire : versions, approbation par l'administrateur, revue annuelle -----
     const DS = () => by(S.data.docs || [], 'code');
     const approuve = (r) => !!(r && r.approbation && r.approbation.version === (r.version || 'V1-0'));
@@ -23357,6 +23325,151 @@ const SAS_IND = {
       if (await ecrireDocMaj(o, 'Document ' + code + ' marqué « appliqué ».')) ACT.gxDocOuvrir({ dataset: { code } }); };
     GX.ouvrirRef.documents = (code) => ACT.gxDocOuvrir({ dataset: { code } });
 
+  }
+
+  /* =================================================================
+     Lots 9 et 10c · politiques du cacao en Côte d'Ivoire et règles de
+     certification (Rainforest Alliance et Fairtrade cacao) : contenu du
+     manuel GEC-CI et veille réglementaire vérifiée par l'administrateur
+     ================================================================= */
+  if ((PF === 'ra' || PF === 'ft') && typeof MD !== 'undefined' && MD.main && typeof section === 'function' && typeof renderMd === 'function') {
+    if (typeof COLS !== 'undefined' && !COLS.includes('politiques')) { COLS.push('politiques'); if (!S.data.politiques) S.data.politiques = []; }
+    const gRefP = NAV.find(g => g[0] === 'Référentiel');
+    if (gRefP && !gRefP[1].some(x => x[0] === 'politiques')) { const k = gRefP[1].findIndex(x => x[0] === 'referentiel'); gRefP[1].splice(k + 1, 0, ['politiques', 'Politiques cacao Côte d’Ivoire', 'flag']); }
+    // ----- politiques du cacao en Côte d'Ivoire et règles de certification -----
+    const SECTIONS_POL0 = [['1.6 Contexte', 'Campagne 2026-2027, prix, calendrier, carte du producteur et SNT, ARS 1000, aires protégées'], ['1.7 Règlement européen', 'Règlement européen sur la déforestation (RDUE)'], ['1.2 Calendrier', 'Calendrier de transition Rainforest Alliance'], ['1.1 Les documents', 'Documents Rainforest Alliance qui font foi'], ['1.5 La prime', 'Prime cacao Rainforest Alliance']];
+    const SECTIONS_POL = PF === 'ft' ? SECTIONS_POL0.slice(0, 2) : SECTIONS_POL0;
+    const POL = () => (S.data.politiques || []).slice().sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
+    PAGES.politiques = () => {
+      const tab = S.gxPolTab || 'manuel';
+      const md = (title) => { try { const t = section(MD.main, title); return t ? renderMd(t).html : ''; } catch (x) { return ''; } };
+      const legal = REF.legal && REF.legal.rows ? refTable(REF.legal) : '';
+      const corpsManuel = SECTIONS_POL.map(([t, l]) => { const h = md(t); return h ? `<div class="card"><h2>${e_(l)} <span class="sub">manuel GEC-CI, ${e_(t.split(' ')[0])}</span></h2><div class="read" style="max-height:460px;overflow:auto">${h}</div></div>` : ''; }).join('') + (legal ? `<div class="card"><h2>Cadre légal ivoirien du travail des enfants <span class="sub">manuel GEC-CI, 4.5</span></h2>${legal}</div>` : '');
+      const L = POL();
+      const corpsVeille = `<div class="toolbar"><span class="sp"></span><button class="btn primary" data-act="gxPol" ${canWrite() ? '' : 'disabled'}>+ Texte ou décision</button></div>` + (L.length ? `<table class="gx-t"><thead><tr><th>Date</th><th>Texte ou décision</th><th>Organisme</th><th>Effet pour la coopérative</th><th>État</th></tr></thead><tbody>${L.map(p => `<tr class="clk" tabindex="0" data-act="gxPol" data-id="${e_(p.id)}"><td>${p.date ? dfr(p.date) : '—'}</td><td><b>${e_(p.titre)}</b>${p.reference ? `<div class="note">${e_(p.reference)}</div>` : ''}</td><td>${e_(p.organisme || '')}</td><td>${e_(p.effet || '')}</td><td>${p.validation ? chip('Vérifié · ' + e_(p.validation.par), 'ok') : chip('À CONFIRMER', 'bad')}</td></tr>`).join('')}</tbody></table>` : '<p class="note">Aucun texte enregistré. Ajoutez chaque nouvelle décision (prix, calendrier, arrêté, règle Rainforest Alliance) avec le texte officiel joint : l’administrateur la marque « Vérifié » après lecture.</p>');
+      return phead('Référentiel · politiques publiques et règles de certification', 'Politiques du cacao en Côte d’Ivoire et règles de certification', 'Ce que la coopérative doit appliquer en plus de la norme : décisions du Conseil du Café-Cacao, carte du producteur et SNT, ARS 1000, règlement européen, cadre légal ivoirien. Le contenu vient du manuel GEC-CI et de ses sources. Tout nouveau texte reste « À CONFIRMER » tant que l’administrateur ne l’a pas vérifié sur le texte officiel joint.', 'concordance',
+        `${chip(L.filter(p => p.validation).length + ' texte(s) vérifié(s)', 'ok')}${chip(L.filter(p => !p.validation).length + ' à confirmer', L.some(p => !p.validation) ? 'bad' : '')}`) +
+        `<div class="gx-tabs"><button type="button" data-act="gxPolTab" data-t="manuel" class="${tab === 'manuel' ? 'on' : ''}">Ce que dit le manuel</button><button type="button" data-act="gxPolTab" data-t="veille" class="${tab === 'veille' ? 'on' : ''}">Veille réglementaire</button><button type="button" data-act="gxPolTab" data-t="confirmer" class="${tab === 'confirmer' ? 'on' : ''}">Points à confirmer</button></div>` +
+        (tab === 'manuel' ? corpsManuel : tab === 'veille' ? `<div class="card">${corpsVeille}</div>` : `<div class="card"><p class="note">Registre complet des points à confirmer du manuel (4.27).</p><button class="btn" data-go="confirmer">Ouvrir les points à confirmer</button></div>`);
+    };
+    ACT.gxPolTab = (el) => { S.gxPolTab = el.dataset.t; render(); };
+    const SORTES_POL = { officiel: 'Texte officiel', communique: 'Communiqué', autre: 'Autre document' };
+    ACT.gxPol = (el) => {
+      const p = el && el.dataset && el.dataset.id ? (S.data.politiques || []).find(x => x.id === el.dataset.id) : null; const x = p || {}; S.editing = { gxPol: p ? p.id : null };
+      drawer(p ? p.titre : 'Nouveau texte ou décision', `<div class="form"><label class="wide">Titre<input class="inp" id="gx-pol-t" value="${e_(x.titre || '')}"></label>
+        <label>Date du texte<input class="inp" type="date" id="gx-pol-d" value="${e_(x.date || '')}"></label><label>Organisme${selH('gx-pol-o', ['', 'Conseil du Café-Cacao', 'Gouvernement de Côte d’Ivoire', 'Rainforest Alliance', 'Union européenne', 'Organisme certificateur', 'Autre'], x.organisme || '')}</label>
+        <label class="wide">Référence (numéro, arrêté, lien vers la source)<input class="inp" id="gx-pol-r" value="${e_(x.reference || '')}"></label>
+        <label class="wide">Effet pour la coopérative<textarea class="inp" id="gx-pol-e" rows="2">${e_(x.effet || '')}</textarea></label></div>
+        ${p ? `<div class="card"><h2>Texte officiel</h2>${GX.listeHTML(p.pieces, SORTES_POL)}<div class="toolbar" style="margin-top:8px">${selSorte('gx-s-pol', SORTES_POL)}<button class="btn small" data-act="gxPolPiece" ${canWrite() && S.mode === 'db' ? '' : 'disabled'}>Ajouter un fichier</button></div></div>
+        <p>${p.validation ? chip('Vérifié par ' + e_(p.validation.par) + ' le ' + dfr(String(p.validation.le).slice(0, 10)), 'ok') : chip('À CONFIRMER AUPRÈS DE L’ORGANISME COMPÉTENT AVANT MISE EN ŒUVRE OU AUDIT', 'bad')}</p>` : ''}`,
+        'gxPolSave', p && GX.role === 'admin' && !p.validation ? `<button class="btn" data-act="gxPolValider" ${(p.pieces || []).some(q => q.sorte === 'officiel') ? '' : 'disabled'}>Marquer « Vérifié »</button>` : '');
+    };
+    const lirePol = () => { const id0 = S.editing && S.editing.gxPol; const p = id0 ? (S.data.politiques || []).find(x => x.id === id0) : null; return { ...(p || {}), id: p ? p.id : nextId(S.data.politiques || [], 'POL-', 4), titre: val('gx-pol-t'), date: val('gx-pol-d'), organisme: val('gx-pol-o'), reference: val('gx-pol-r'), effet: val('gx-pol-e'), maj: todayISO }; };
+    ACT.gxPolSave = async () => { const o = lirePol(); if (!o.titre) return toast('Indiquez le titre du texte.', true); try { await GX.ecrireDoc('politiques', o); msg('Texte enregistré : il reste « À CONFIRMER » jusqu’à sa vérification.'); closeDrawer(); } catch (x) { msg('Enregistrement refusé : ' + x.message, true); } };
+    ACT.gxPolPiece = async () => { const o = lirePol(); const sorte = (document.getElementById('gx-s-pol') || {}).value || 'autre'; const r = await ajouterPieces('politiques', o, sorte); if (r) ACT.gxPol({ dataset: { id: r.id } }); };
+    ACT.gxPolValider = async () => { if (GX.role !== 'admin') return msg('Seul l’administrateur vérifie un texte.', true); const o = lirePol(); o.validation = { par: GX.email || '', le: new Date().toISOString() }; try { await GX.ecrireDoc('politiques', o); msg('Texte marqué « Vérifié ».'); ACT.gxPol({ dataset: { id: o.id } }); } catch (x) { msg('Enregistrement refusé : ' + x.message, true); } };
+  }
+
+  /* =================================================================
+     Lot 10c · Fairtrade cacao : preuves documentaires des 279 critères
+     FLOCERT déposées en fichiers, contrôles automatiques, soumission,
+     « Validée GEC-CI » réservée à l'administrateur (contrôlée par la base)
+     ================================================================= */
+  if (PF === 'ft' && typeof FTP !== 'undefined' && FTP.items && FTP.items.length && PAGES.ftpreuves && ACT.openFt && ACT.saveFt) {
+    const FAITF = ['Preuve disponible', 'Validée GEC-CI', 'Non applicable'];
+    const idF = (cc) => safeId('FT-' + cc);
+    const recF = (cc) => (S.data.ft_preuves || []).find(x => x.cc === cc) || null;
+    const itF = (cc) => FTP.items.find(i => i.cc === cc);
+    const chap = (cc) => (typeof chOf === 'function' ? chOf(cc) : cc[0]);
+    const precF = (it) => { const L = FTP.items.filter(i => chap(i.cc) === chap(it.cc)); const k = L.findIndex(i => i.cc === it.cc); for (let j = k - 1; j >= 0; j--) { const r = recF(L[j].cc); if (!r || !FAITF.includes(r.statut)) return L[j]; } return null; };
+    const suivF = (it) => { const k = FTP.items.findIndex(i => i.cc === it.cc); return FTP.items.slice(k + 1).find(i => { const r = recF(i.cc); return !r || !FAITF.includes(r.statut); }) || null; };
+    const FORMATS = /\.(pdf|jpe?g|png|webp|heic|heif|docx?|xlsx?|csv)$/i;
+    function verifF(it, r, d) {
+      const err = [], alerte = []; const pieces = r.pieces || []; const cv = r.couverture || {}; const coches = Object.keys(cv).filter(k => cv[k]).map(Number);
+      if (!pieces.length) err.push('Aucun document déposé : la preuve physique est obligatoire.');
+      if (!coches.length) err.push('Cochez au moins une preuve attendue que vos documents couvrent.');
+      coches.forEach(i => { if (i >= 0 && !pieces.some(p => p.attendu === i)) err.push(`Preuve cochée sans document : « ${(it.preuves_doc || [])[i] || 'preuve ' + (i + 1)} ».`); });
+      (it.preuves_doc || []).forEach((t, i) => { if (!cv[i]) alerte.push(`Preuve attendue non fournie : « ${t} ».`); });
+      pieces.forEach(p => { if (!FORMATS.test(p.nom || '')) err.push(`Format non reconnu : « ${p.nom} ».`); if (!(p.taille > 0)) err.push(`Fichier vide : « ${p.nom} ».`); });
+      const autres = new Map(); (S.data.ft_preuves || []).filter(x => x.cc !== it.cc).forEach(x => (x.pieces || []).forEach(p => autres.set(p.nom + '|' + p.taille, x.cc)));
+      pieces.forEach(p => { const n = autres.get(p.nom + '|' + p.taille); if (n) alerte.push(`« ${p.nom} » est aussi déposé pour le critère ${n} : vérifiez qu’il prouve bien les deux.`); });
+      d = d || r.date;
+      if (!d) err.push('Indiquez la date de la preuve.'); else if (d > todayISO) err.push('La date de la preuve est dans le futur.'); else if (d < addDays(todayISO, -3 * 365)) alerte.push('Preuve datée de plus de 3 ans : vérifiez qu’elle est toujours valable.');
+      return { ok: !err.length, err, alerte };
+    }
+    GX.verifierPreuveFt = verifF;
+    function blocF(it, r) {
+      r = r || {}; const cv = r.couverture || {}; const v = verifF(it, r); const adm = GX.role === 'admin'; const prev = precF(it);
+      const peut = canWrite() && S.mode === 'db' && r.statut !== 'Validée GEC-CI';
+      const ligne = (t, i) => { const ps = (r.pieces || []).filter(p => p.attendu === i);
+        return `<div class="gx-file" style="display:block"><label style="display:flex;gap:8px;align-items:flex-start"><input type="checkbox" class="gx-cvf" data-i="${i}" ${cv[i] ? 'checked' : ''} ${peut ? '' : 'disabled'}><span><b>${e_(t)}</b></span></label>${GX.listeHTML(ps)}<div style="margin-top:4px"><button class="btn small" data-act="gxFtPiece" data-i="${i}" ${peut ? '' : 'disabled'}>Ajouter un fichier</button></div></div>`; };
+      return `<div class="card" id="gx-ftp" style="margin-top:12px;border-left:4px solid #C9A227"><h2 style="font-size:16px">Preuves documentaires déposées <span class="sub">obligatoires</span></h2>
+        <p class="note">Cochez chaque preuve attendue que vous fournissez et déposez le document scanné ou photographié. La plateforme contrôle la présence, le format, la date et les doublons ; seul l’administrateur confirme « Validée GEC-CI ».</p>
+        ${r.validation && r.validation.mot === 'Conforme' ? `<div class="card" style="background:#dcefe4;margin:6px 0"><b>Validée GEC-CI</b> · confirmé par ${e_(r.validation.par || '')} le ${new Date(r.validation.le).toLocaleString('fr-FR')}</div>` : ''}
+        ${r.validation && r.validation.mot === 'Non conforme' ? `<div class="card" style="background:#fde2e1;margin:6px 0"><b>Non conforme</b> · ${e_(r.validation.motif || '')} · ${e_(r.validation.par || '')} le ${new Date(r.validation.le).toLocaleString('fr-FR')}</div>` : ''}
+        <div class="gx-files">${(it.preuves_doc || []).map(ligne).join('')}${ligne('Autre document utile', -1)}</div>
+        <div class="card" style="margin-top:10px;background:var(--surface2)"><b>Contrôle automatique</b> ${v.ok ? chip('Prêt à soumettre', 'ok') : chip(v.err.length + ' point(s) bloquant(s)', 'bad')}
+          ${v.err.length ? `<ul class="note" style="color:var(--bad)">${v.err.map(x => `<li>${e_(x)}</li>`).join('')}</ul>` : ''}${v.alerte.length ? `<ul class="note">${v.alerte.map(x => `<li>${e_(x)}</li>`).join('')}</ul>` : ''}
+          ${prev && !adm ? `<p class="note" style="color:var(--bad)">Terminez d’abord le critère ${e_(prev.cc)} de ce chapitre : les critères se soumettent dans l’ordre.</p>` : ''}</div>
+        <div class="toolbar" style="margin-top:10px"><button class="btn primary" data-act="gxFtSoumettre" ${peut && (adm || !prev) ? '' : 'disabled'}>Soumettre pour vérification</button>
+          ${adm ? `<button class="btn" data-act="gxFtConforme" style="background:#145c36;color:#fff" ${S.mode === 'db' && v.ok ? '' : 'disabled'}>Confirmer : Validée GEC-CI</button><button class="btn" data-act="gxFtNonConforme" ${S.mode === 'db' ? '' : 'disabled'}>Déclarer non conforme</button>` : ''}
+          <span class="sp"></span>${suivF(it) ? `<button class="btn" data-act="gxFtSuivant">Critère suivant : ${e_(suivF(it).cc)} →</button>` : ''}</div></div>`;
+    }
+    const OF0 = ACT.openFt;
+    function ouvrirF(cc) {
+      const it = itF(cc); if (!it) return; OF0({ dataset: { cc } }); const r = recF(cc) || {};
+      if (S.drawer) { let d = S.drawer.replace('</div><footer>', blocF(it, r) + '</div><footer>'); if (GX.role !== 'admin') d = d.replace(/<option\s*(selected)?\s*>Validée GEC-CI<\/option>/g, ''); S.drawer = d; render(); }
+    }
+    GX.ouvrirRef.ftpreuves = ouvrirF;
+    ACT.openFt = function (el) { ouvrirF(el.dataset.cc); };
+    const curF = () => S.editing && S.editing.cc ? { it: itF(S.editing.cc), r: recF(S.editing.cc) || { id: idF(S.editing.cc), cc: S.editing.cc } } : null;
+    const lireF = (r) => ({ ...r, refs: val('ft-r'), date: val('ft-d') || r.date || '', par: val('ft-p'), note: val('ft-c'), justif: val('ft-j') });
+    async function ecrireF(o, texte) { try { await GX.ecrireDoc('ft_preuves', { ...o, maj: todayISO }); if (texte) msg(texte); return true; } catch (x) { msg('Enregistrement refusé : ' + x.message, true); return false; } }
+    const refsF = (r) => r.refs || (r.pieces || []).map(p => p.nom).join(', ');
+    document.addEventListener('change', (ev) => { const el = ev.target; if (!el.classList || !el.classList.contains('gx-cvf')) return; const c = curF(); if (!c) return;
+      const cv = { ...(c.r.couverture || {}) }; cv[el.dataset.i] = el.checked; ecrireF({ ...lireF(c.r), id: idF(c.it.cc), cc: c.it.cc, couverture: cv, statut: c.r.statut || 'En cours' }).then(() => ouvrirF(c.it.cc)); });
+    ACT.gxFtPiece = async (el) => {
+      const c = curF(); if (!c) return; const i = +el.dataset.i;
+      const fs = await GX.choisir('.pdf,.jpg,.jpeg,.png,.webp,.doc,.docx,.xls,.xlsx', true); if (!fs.length) return;
+      const pieces = (c.r.pieces || []).slice(); let n = 0;
+      for (const f of fs) { try { const m = await GX.envoyer('ft_preuves', idF(c.it.cc), f); pieces.push({ ...m, attendu: i }); n++; } catch (x) { msg(x.message || String(x), true); } }
+      if (!n) return; const cv = { ...(c.r.couverture || {}) }; if (i >= 0) cv[i] = true;
+      const o = { ...lireF(c.r), id: idF(c.it.cc), cc: c.it.cc, pieces, couverture: cv, statut: ['À préparer', '', undefined].includes(c.r.statut) ? 'En cours' : c.r.statut };
+      if (await ecrireF(o, n + ' document(s) déposé(s).')) ouvrirF(c.it.cc);
+    };
+    ACT.gxFtSoumettre = async () => {
+      const c = curF(); if (!c) return;
+      if (GX.role !== 'admin') { const p = precF(c.it); if (p) return msg(`Terminez d’abord le critère ${p.cc} de ce chapitre.`, true); }
+      const o = { ...lireF(c.r), id: idF(c.it.cc), cc: c.it.cc }; const v = verifF(c.it, o, o.date); if (!v.ok) { msg('Soumission refusée : ' + v.err[0], true); return ouvrirF(c.it.cc); }
+      o.refs = refsF(o); o.statut = 'Preuve disponible'; o.soumis_le = new Date().toISOString(); o.soumis_par = GX.email; delete o.validation;
+      if (await ecrireF(o, `Critère ${c.it.cc} soumis : l’administrateur est averti.`)) { if (GX.role !== 'admin') GX.notifier({ type: 'preuve', titre: `Preuves du critère Fairtrade ${c.it.cc} à vérifier`, detail: `${(o.pieces || []).length} document(s) déposé(s) par ${GX.email}.`, page: 'ftpreuves', ref: c.it.cc }); ouvrirF(c.it.cc); }
+    };
+    ACT.gxFtConforme = async () => {
+      const c = curF(); if (!c || GX.role !== 'admin') return; const o = { ...lireF(c.r), id: idF(c.it.cc), cc: c.it.cc };
+      const v = verifF(c.it, o, o.date); if (!v.ok) return msg('Contrôle automatique non passé : ' + v.err[0], true);
+      o.refs = refsF(o); o.statut = 'Validée GEC-CI'; o.validePar = o.validePar || GX.email; o.validation = { mot: 'Conforme', par: GX.email, le: new Date().toISOString() };
+      if (await ecrireF(o, `Critère ${c.it.cc} : Validée GEC-CI.`)) ouvrirF(c.it.cc);
+    };
+    ACT.gxFtNonConforme = async () => {
+      const c = curF(); if (!c || GX.role !== 'admin') return; const motif = (window.prompt('Motif de la non-conformité (il sera visible par l’équipe) :') || '').trim(); if (!motif) return;
+      const o = { ...lireF(c.r), id: idF(c.it.cc), cc: c.it.cc, statut: 'Non conforme', validation: { mot: 'Non conforme', motif, par: GX.email, le: new Date().toISOString() } };
+      if (await ecrireF(o, `Critère ${c.it.cc} : non conforme. Ouvrez une non-conformité dans le registre.`)) ouvrirF(c.it.cc);
+    };
+    ACT.gxFtSuivant = () => { const c = curF(); if (!c) return; const n = suivF(c.it); if (n) ouvrirF(n.cc); };
+    ACT.saveFt = async () => {
+      const c = curF(); if (!c) return; const st = val('ft-s');
+      if (st === 'Validée GEC-CI' && c.r.statut !== 'Validée GEC-CI') return GX.role === 'admin' ? ACT.gxFtConforme() : msg('Seul l’administrateur confirme la conformité d’une preuve.', true);
+      if (st === 'Preuve disponible' && c.r.statut !== 'Preuve disponible') return ACT.gxFtSoumettre();
+      if (st === 'Non applicable' && !val('ft-j')) return msg('Écrivez pourquoi le critère ne s’applique pas.', true);
+      if (await ecrireF({ ...lireF(c.r), id: idF(c.it.cc), cc: c.it.cc, statut: st }, 'Critère ' + c.it.cc + ' : ' + st + '.')) closeDrawer();
+    };
+    const PFT = PAGES.ftpreuves;
+    PAGES.ftpreuves = function () {
+      const h = String(PFT.apply(this, arguments));
+      return h.replace(/<td onclick="event.stopPropagation\(\)"><select class="inp ft-st" data-cc="([^"]+)"[^>]*>[\s\S]*?<\/select><\/td>/g, (m, c0) => {
+        const cc = c0.replace(/&amp;/g, '&'); const r = recF(cc) || {}; const st = r.statut || 'À préparer';
+        return `<td>${chip(e_(st), st === 'Validée GEC-CI' ? 'ok' : st === 'Non conforme' ? 'bad' : st === 'Preuve disponible' ? 'info' : st === 'Non applicable' ? '' : 'warn')}${r.validation && r.validation.mot === 'Conforme' ? `<div class="note">validée par ${e_(r.validation.par || '')}</div>` : ''}${(r.pieces || []).length ? `<div class="note">${r.pieces.length} document(s)</div>` : ''}</td>`; });
+    };
   }
 
 })();
