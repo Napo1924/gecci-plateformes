@@ -396,13 +396,13 @@
   /* ---------------- lots 1 et 2 propres à Rainforest Alliance et Fairtrade (registres cacao) ---------------- */
   if (F === 'ra') {
   const CH_MEMBRES = [
-    { k: 'id', l: 'Code membre', aide: 'Si le code existe déjà, la fiche est mise à jour', syn_col: ['code', 'code producteur', 'code membre', 'id producteur', 'matricule'] },
-    { k: 'nom', l: 'Nom', requis: true, syn_col: ['nom', 'nom du producteur', 'nom producteur', 'last name'] },
-    { k: 'prenoms', l: 'Prénoms', syn_col: ['prenom', 'prenoms', 'prenoms du producteur'] },
-    { k: 'sexe', l: 'Sexe', type: 'choix', options: ['M', 'F'], syn: { M: ['h', 'homme', 'masculin', 'male'], F: ['femme', 'feminin', 'female'] }, syn_col: ['genre', 'sexe'] },
+    { k: 'id', l: 'Code membre', aide: 'Si le code existe déjà, la fiche est mise à jour', syn_col: ['code', 'code producteur', 'code membre', 'id producteur', 'matricule', 'farm id', 'farmer id', 'member id'] },
+    { k: 'nom', l: 'Nom', requis: true, syn_col: ['nom', 'nom du producteur', 'nom producteur', 'last name', 'farmer name', 'farmer last name', 'surname'] },
+    { k: 'prenoms', l: 'Prénoms', syn_col: ['prenom', 'prenoms', 'prenoms du producteur', 'first name', 'farmer first name'] },
+    { k: 'sexe', l: 'Sexe', type: 'choix', options: ['M', 'F'], syn: { M: ['h', 'homme', 'masculin', 'male'], F: ['femme', 'feminin', 'female'] }, syn_col: ['genre', 'sexe', 'gender', 'sex'] },
     { k: 'naissance', l: 'Année de naissance', type: 'annee', syn_col: ['annee de naissance', 'date de naissance', 'naissance', 'ne le'] },
-    { k: 'village', l: 'Village', syn_col: ['village', 'localite', 'campement', 'section'] },
-    { k: 'tel', l: 'Téléphone', syn_col: ['telephone', 'contact', 'tel', 'numero de telephone', 'cellulaire'] },
+    { k: 'village', l: 'Village', syn_col: ['village', 'localite', 'campement', 'section', 'locality', 'community'] },
+    { k: 'tel', l: 'Téléphone', syn_col: ['telephone', 'contact', 'tel', 'numero de telephone', 'cellulaire', 'phone', 'phone number'] },
     { k: 'carte', l: 'N° carte du producteur', syn_col: ['numero carte', 'carte producteur', 'n carte', 'carte ccc', 'numero carte producteur', 'carte'] },
     { k: 'carteStatut', l: 'Statut de la carte', type: 'choix', options: ['Active', 'Suspendue', 'Perdue / à remplacer', 'Non délivrée'] },
     { k: 'carteDate', l: 'Date de la carte', type: 'date' },
@@ -448,9 +448,9 @@
     });
   }
   const CH_PARCELLES = [
-    { k: 'producteur', l: 'Membre (code, n° de carte ou nom)', requis: true, syn_col: ['code producteur', 'code membre', 'producteur', 'membre', 'numero carte', 'carte producteur'] },
-    { k: 'id', l: 'Code parcelle', syn_col: ['code parcelle', 'id parcelle', 'parcelle', 'numero parcelle'] },
-    { k: 'surface', l: 'Superficie mesurée (ha)', type: 'nombre', requis: true, syn_col: ['superficie', 'superficie mesuree', 'surface', 'surface ha', 'superficie ha', 'superficie gps'] },
+    { k: 'producteur', l: 'Membre (code, n° de carte ou nom)', requis: true, syn_col: ['code producteur', 'code membre', 'producteur', 'membre', 'numero carte', 'carte producteur', 'farm id', 'farmer id'] },
+    { k: 'id', l: 'Code parcelle', syn_col: ['code parcelle', 'id parcelle', 'parcelle', 'numero parcelle', 'farm unit id', 'unit id', 'plot id'] },
+    { k: 'surface', l: 'Superficie mesurée (ha)', type: 'nombre', requis: true, syn_col: ['superficie', 'superficie mesuree', 'surface', 'surface ha', 'superficie ha', 'superficie gps', 'area', 'area ha', 'total area', 'farm unit area'] },
     { k: 'surfaceDecl', l: 'Superficie déclarée (ha)', type: 'nombre', syn_col: ['superficie declaree', 'surface declaree'] },
     { k: 'annee', l: 'Année de plantation', type: 'annee', syn_col: ['annee de plantation', 'annee creation', 'date de creation', 'age plantation'] },
     { k: 'lat', l: 'Latitude', type: 'gps', syn_col: ['latitude', 'lat', 'y', 'coord y', 'gps latitude'] },
@@ -2249,6 +2249,176 @@
         const cc = c0.replace(/&amp;/g, '&'); const r = recF(cc) || {}; const st = r.statut || 'À préparer';
         return `<td>${chip(e_(st), st === 'Validée GEC-CI' ? 'ok' : st === 'Non conforme' ? 'bad' : st === 'Preuve disponible' ? 'info' : st === 'Non applicable' ? '' : 'warn')}${r.validation && r.validation.mot === 'Conforme' ? `<div class="note">validée par ${e_(r.validation.par || '')}</div>` : ''}${(r.pieces || []).length ? `<div class="note">${r.pieces.length} document(s)</div>` : ''}</td>`; });
     };
+  }
+
+  /* =================================================================
+     Lot 11 · RSPO (norme ISH 2024) et Hévéa (loi n° 2017-540, CHPC)
+     - fiche de preuve par indicateur ISH ou par exigence hévéa : pièces,
+       soumission, « Conforme » réservé à l'administrateur (base) ;
+     - registre du travail des enfants (ISH 3.2, loi ivoirienne) ;
+     - RSPO : tirage de l'échantillon de l'audit interne (ISH B1.1) ;
+     - Hévéa : règles de la filière (sources citées) et veille.
+     ================================================================= */
+  if (F === 'palm') {
+    const HV11 = PF === 'hv';
+    const adm = () => GX.role === 'admin';
+    const CFG = HV11
+      ? { page: 'exigences', col: 'exig', cle: 'n', liste: () => REF.exig || [], idDe: (n) => 'EX-' + n, titre: (x) => x.exig, preuve: (x) => x.preuve, aide: (x) => x.interp, sel: /<td><select class="inp ex-st" data-n="([^"]+)"[^>]*>[\s\S]*?<\/select><\/td>/g, defaut: 'À évaluer', statuts: ['À évaluer', 'Conforme', 'En cours', 'Non conforme', 'Non applicable'], lib: 'exigence' }
+      : { page: 'indicateurs', col: 'gap', cle: 'code', liste: () => REF.inds || [], idDe: (c) => safeId(c), titre: (x) => x.texte, preuve: (x) => x.preuve, aide: (x) => x.critT ? 'Critère ' + x.crit + ' · ' + x.critT : '', sel: /<td><select class="inp g-st" data-code="([^"]+)"[^>]*>[\s\S]*?<\/select><\/td>/g, defaut: 'À vérifier', statuts: ['À vérifier', 'Conforme', 'Partiellement conforme', 'Non conforme', 'Non applicable'], lib: 'indicateur' };
+    if (PAGES[CFG.page] && CFG.liste().length) {
+      const recI = (k) => (S.data[CFG.col] || []).find(x => String(x[CFG.cle]) === String(k)) || null;
+      const itemI = (k) => CFG.liste().find(x => String(x[CFG.cle]) === String(k));
+      const SORTES_I = { preuve: 'Preuve documentaire', enregistrement: 'Enregistrement ou registre', photo: 'Photo', autre: 'Autre document' };
+      const P0 = PAGES[CFG.page];
+      PAGES[CFG.page] = function () {
+        const h = String(P0.apply(this, arguments)); if (/Module réservé/.test(h)) return h;
+        return h.replace(CFG.sel, (m, k0) => { const k = k0.replace(/&amp;/g, '&'); const r = recI(k) || {}; const st = r.statut || CFG.defaut;
+          return `<td><button type="button" class="btn small" data-act="gxIndOuvrir" data-k="${k0}">${e_(st)}</button>${r.validation ? `<div class="note">validé par ${e_(r.validation.par)}</div>` : r.soumis ? '<div class="note">soumis à l’administrateur</div>' : ''}${(r.pieces || []).length ? `<div class="note">${r.pieces.length} document(s)</div>` : ''}</td>`; });
+      };
+      ACT.gxIndOuvrir = (el) => {
+        const k = el.dataset.k.replace(/&amp;/g, '&'); const x = itemI(k); if (!x) return; const r = recI(k) || {}; S.editing = { gxInd: k };
+        const st = r.statut || CFG.defaut; const opts = CFG.statuts.filter(s => adm() || s !== 'Conforme' || st === 'Conforme');
+        drawer((CFG.lib === 'indicateur' ? 'Indicateur ' : 'Exigence ') + k, `<p><b>${e_(CFG.titre(x))}</b></p>${CFG.aide(x) ? `<p class="note">${e_(CFG.aide(x))}</p>` : ''}<p class="note">Preuve attendue : ${e_(CFG.preuve(x) || '—')}</p>
+          <p>${r.validation ? `${chip('Conforme', 'ok')} validé par ${e_(r.validation.par)} le ${dfr(String(r.validation.le).slice(0, 10))}` : r.soumis ? `${chip('Soumis à l’administrateur', 'warn')} par ${e_(r.soumis.par)}` : chip(st, '')}</p>
+          <div class="form"><label>Statut<select class="inp" id="gx-i-st">${opts.map(s => `<option ${s === st ? 'selected' : ''}>${s}</option>`).join('')}</select></label><label>Responsable<input class="inp" id="gx-i-resp" value="${e_(r.responsable || '')}"></label>
+          <label class="wide">Preuve constatée ou justification<textarea class="inp" id="gx-i-prv" rows="2">${e_(r.preuve || '')}</textarea></label><label class="wide">Action à mener<textarea class="inp" id="gx-i-act" rows="2">${e_(r.action || '')}</textarea></label><label>Échéance<input class="inp" type="date" id="gx-i-ech" value="${e_(r.echeance || '')}"></label></div>
+          <div class="card"><h2>Preuves documentaires</h2><p class="note">« Conforme » demande au moins un document joint ; seul l’administrateur le confirme.</p>${GX.listeHTML(r.pieces, SORTES_I)}<div class="toolbar" style="margin-top:8px">${selSorte('gx-s-ind', SORTES_I)}${btnAjout('gxIndPiece')}</div></div>`,
+          'gxIndSave', adm() ? `<button class="btn" data-act="gxIndConforme" ${(r.pieces || []).length && st !== 'Conforme' ? '' : 'disabled'}>Confirmer : Conforme</button>` : `<button class="btn" data-act="gxIndSoumettre" ${(r.pieces || []).length && st !== 'Conforme' && canWrite() ? '' : 'disabled'}>Soumettre à l’administrateur</button>`);
+      };
+      const lireI = (k) => ({ ...(recI(k) || {}), id: CFG.idDe(k), [CFG.cle]: k, statut: val('gx-i-st'), responsable: val('gx-i-resp'), preuve: val('gx-i-prv'), action: val('gx-i-act'), echeance: val('gx-i-ech'), date: todayISO });
+      const ecrI = async (o, t) => { try { await GX.ecrireDoc(CFG.col, o); if (t) msg(t); return true; } catch (x) { msg('Enregistrement refusé : ' + x.message, true); return false; } };
+      ACT.gxIndSave = async () => { const k = S.editing && S.editing.gxInd; if (k == null) return; const o = lireI(k); const cur = recI(k) || {};
+        if (o.statut === 'Conforme' && cur.statut !== 'Conforme') return adm() ? ACT.gxIndConforme() : msg('Seul l’administrateur confirme « Conforme ».', true);
+        if (o.statut === 'Non applicable' && !o.preuve) return msg('Écrivez pourquoi ce point ne s’applique pas.', true);
+        if (o.statut === 'Non conforme' && (!o.action || !o.echeance)) return msg('« Non conforme » demande une action et une échéance.', true);
+        if (await ecrI(o, ((CFG.lib === 'indicateur') ? 'Indicateur ' : 'Exigence ') + k + ' : ' + o.statut + '.')) closeDrawer(); };
+      ACT.gxIndPiece = async () => { const k = S.editing && S.editing.gxInd; if (k == null) return; const sorte = (document.getElementById('gx-s-ind') || {}).value || 'autre'; const out = await ajouterPieces(CFG.col, lireI(k), sorte); if (out) ACT.gxIndOuvrir({ dataset: { k: String(k) } }); };
+      ACT.gxIndSoumettre = async () => { const k = S.editing && S.editing.gxInd; const o = { ...lireI(k), soumis: { par: GX.email, le: new Date().toISOString() } }; if (o.statut === 'Conforme') o.statut = CFG.defaut;
+        if (await ecrI(o, 'Soumis à l’administrateur.')) { GX.notifier({ type: 'preuve', titre: `${CFG.lib === 'indicateur' ? 'Indicateur ISH' : 'Exigence'} ${k} à valider`, detail: `${(o.pieces || []).length} document(s) joint(s) par ${GX.email}.`, page: CFG.page, ref: String(k) }); ACT.gxIndOuvrir({ dataset: { k: String(k) } }); } };
+      ACT.gxIndConforme = async () => { if (!adm()) return; const k = S.editing && S.editing.gxInd; const o = lireI(k); if (!(o.pieces || []).length) return msg('Joignez au moins un document avant « Conforme ».', true);
+        o.statut = 'Conforme'; o.validation = { par: GX.email, le: new Date().toISOString() }; if (await ecrI(o, 'Conforme confirmé.')) ACT.gxIndOuvrir({ dataset: { k: String(k) } }); };
+      GX.ouvrirRef[CFG.page] = (k) => ACT.gxIndOuvrir({ dataset: { k: String(k) } });
+    }
+
+    /* ---------- registre du travail des enfants ---------- */
+    if (typeof COLS !== 'undefined' && !COLS.includes('cas')) { COLS.push('cas'); if (!S.data.cas) S.data.cas = []; }
+    const gSoc = NAV.find(g => g[0] === 'Social'); if (gSoc && !gSoc[1].some(x => x[0] === 'enfants')) gSoc[1].push(['enfants', 'Travail des enfants', 'shield']);
+    const DANGERS = ['Porter des charges lourdes', 'Outils tranchants (machette, couteau de saignée)', 'Produits chimiques (pesticides, acide de coagulation)', 'Grimper ou travailler en hauteur', 'Brûlage ou feu', 'Travail de nuit ou trop long'];
+    function qualifier(c) {
+      const age = +c.age; const dang = (c.dangers || []).length > 0;
+      if (!age) return { niv: 'À compléter', ton: '', txt: 'Indiquez l’âge de l’enfant.' };
+      if (age >= 18) return { niv: 'Adulte', ton: 'ok', txt: 'Plus de 18 ans : ce n’est pas un enfant au sens de la norme.' };
+      if (dang) return { niv: 'Travail dangereux', ton: 'bad', txt: 'Moins de 18 ans exposé à un travail dangereux : à retirer immédiatement et à traiter.' };
+      if (age < 13) return { niv: 'Travail des enfants', ton: 'bad', txt: 'Moins de 13 ans : aucun travail, même léger, selon le cadre légal ivoirien repris dans les manuels GEC-CI.' };
+      if (c.menage && c.supervision && !c.ecole && age >= 13) return { niv: 'Aide familiale permise', ton: 'ok', txt: 'Enfant du ménage, sous supervision d’un adulte, sans effet sur l’école ni travail dangereux (norme RSPO ISH 2024, 3.2 jalon B) : à vérifier aux prochaines visites.' };
+      return { niv: 'Travail des enfants', ton: 'bad', txt: 'Les conditions de l’aide familiale ne sont pas réunies (supervision, école, ménage) : cas à traiter.' };
+    }
+    GX.casPalm = qualifier;
+    const SORTES_CAS = { fiche: 'Fiche de visite signée', photo: 'Photo (sans visage d’enfant)', ecole: 'Certificat de scolarité', autre: 'Autre document' };
+    PAGES.enfants = () => {
+      const vm = window.__VM; if (vm && vm.charge && vm.cols && vm.cols.cas && !vm.cols.cas.some(m => vm.ok.has(m))) return phead('Social', 'Travail des enfants', 'Module réservé : ce registre est rangé dans le module Réclamations. Demandez l’accès à l’administrateur du groupe.', 'plaintes');
+      const L = (S.data.cas || []).slice().sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
+      const P = by(S.data.producteurs || [], 'id');
+      return phead(HV11 ? 'Social · cadre légal ivoirien' : 'Social · norme RSPO ISH 2024, critère 3.2', 'Travail des enfants : repérer, retirer, suivre', 'Chaque situation observée est enregistrée, qualifiée et suivie jusqu’à sa clôture. Un enfant est une personne de moins de 18 ans (norme RSPO ISH 2024, annexe 1). L’aide d’un enfant sur l’exploitation familiale n’est permise que sous la supervision d’un adulte, sans effet sur sa santé, sa sécurité et son école, et sans travail dangereux (ISH 3.2, jalon B). Les âges du travail léger suivent la loi ivoirienne : vérifiez le texte en vigueur avant un audit.', 'plaintes',
+        `${chip(L.length + ' cas', 'info')}${chip(L.filter(c => c.statut !== 'Clos').length + ' ouverts', L.some(c => c.statut !== 'Clos') ? 'warn' : 'ok')}`) +
+        `<div class="toolbar"><span class="sp"></span><button class="btn primary" data-act="gxCas" ${canWrite() ? '' : 'disabled'}>+ Enregistrer un cas</button></div>` +
+        tableHTML(['N°', 'Date', 'Producteur', 'Enfant', 'Qualification', 'Suivi'], L.map(c => { const q = qualifier(c); return `<tr class="clk" tabindex="0" data-act="gxCas" data-id="${e_(c.id)}"><td class="code">${e_(c.id)}</td><td>${dfr(c.date)}</td><td>${e_(P[c.producteur] ? P[c.producteur].nom + ' ' + (P[c.producteur].prenoms || '') : c.producteur || '')}</td><td>${e_(c.initiales || '')} · ${e_(c.age || '?')} ans</td><td>${chip(q.niv, q.ton)}</td><td>${chip(c.statut || 'Ouvert', c.statut === 'Clos' ? 'ok' : 'warn')}${c.prochainSuivi ? `<div class="note">prochain suivi le ${dfr(c.prochainSuivi)}</div>` : ''}</td></tr>`; }), { empty: 'Aucun cas enregistré.' });
+    };
+    ACT.gxCas = (el) => {
+      const c = el && el.dataset && el.dataset.id ? (S.data.cas || []).find(x => x.id === el.dataset.id) : null; const x = c || { statut: 'Ouvert', date: todayISO, dangers: [] }; S.editing = { gxCas: c ? c.id : null };
+      const q = qualifier(x);
+      drawer(c ? 'Cas ' + c.id : 'Nouveau cas', `<div class="form"><label>Date de l’observation<input class="inp" type="date" id="gx-c-d" value="${e_(x.date || todayISO)}"></label>
+        <label class="wide">Producteur<select class="inp" id="gx-c-p">${(S.data.producteurs || []).map(p => `<option value="${e_(p.id)}" ${x.producteur === p.id ? 'selected' : ''}>${e_(p.id)} · ${e_(p.nom)} ${e_(p.prenoms || '')}</option>`).join('')}</select></label>
+        <label>Initiales de l’enfant (pas le nom complet)<input class="inp" id="gx-c-i" value="${e_(x.initiales || '')}"></label><label>Âge<input class="inp" type="number" min="0" max="25" id="gx-c-a" value="${e_(x.age ?? '')}"></label>
+        <label class="wide">Activité observée<input class="inp" id="gx-c-act" value="${e_(x.activite || '')}"></label></div>
+        <div class="card"><h2>Conditions</h2>${DANGERS.map((dd, i) => `<label class="chk"><input type="checkbox" class="gx-c-dg" value="${i}" ${(x.dangers || []).includes(i) ? 'checked' : ''}> ${e_(dd)}</label>`).join('')}
+          <label class="chk"><input type="checkbox" id="gx-c-men" ${x.menage ? 'checked' : ''}> Enfant du ménage du producteur</label><label class="chk"><input type="checkbox" id="gx-c-sup" ${x.supervision ? 'checked' : ''}> Sous la supervision d’un adulte</label><label class="chk"><input type="checkbox" id="gx-c-eco" ${x.ecole ? 'checked' : ''}> Le travail empêche ou gêne l’école</label></div>
+        <p>${chip(q.niv, q.ton)} <span class="note">${e_(q.txt)}</span></p>
+        <div class="form"><label class="wide">Mesures prises (retrait, inscription à l’école, sensibilisation du ménage)<textarea class="inp" id="gx-c-mes" rows="2">${e_(x.mesures || '')}</textarea></label>
+        <label>Prochain suivi<input class="inp" type="date" id="gx-c-ps" value="${e_(x.prochainSuivi || '')}"></label><label>Statut<select class="inp" id="gx-c-st">${['Ouvert', 'En suivi', 'Clos'].map(s => `<option ${s === (x.statut || 'Ouvert') ? 'selected' : ''}>${s}</option>`).join('')}</select></label></div>
+        ${c ? `<div class="card"><h2>Documents</h2>${GX.listeHTML(c.pieces, SORTES_CAS)}<div class="toolbar" style="margin-top:8px">${selSorte('gx-s-cas', SORTES_CAS)}${btnAjout('gxCasPiece')}</div></div>` : ''}`, 'gxCasSave');
+    };
+    const lireCas = () => { const id0 = S.editing && S.editing.gxCas; const c = id0 ? (S.data.cas || []).find(x => x.id === id0) : null;
+      return { ...(c || {}), id: c ? c.id : nextId(S.data.cas || [], 'TE-', 4), date: val('gx-c-d'), producteur: val('gx-c-p'), initiales: val('gx-c-i'), age: val('gx-c-a') === '' ? '' : +val('gx-c-a'), activite: val('gx-c-act'),
+        dangers: [...document.querySelectorAll('.gx-c-dg:checked')].map(x => +x.value), menage: !!(document.getElementById('gx-c-men') || {}).checked, supervision: !!(document.getElementById('gx-c-sup') || {}).checked, ecole: !!(document.getElementById('gx-c-eco') || {}).checked,
+        mesures: val('gx-c-mes'), prochainSuivi: val('gx-c-ps'), statut: val('gx-c-st'), maj: todayISO }; };
+    ACT.gxCasSave = async () => {
+      const o = lireCas(); if (!o.producteur || o.age === '') return msg('Choisissez le producteur et indiquez l’âge de l’enfant.', true);
+      const q = qualifier(o); o.qualification = q.niv;
+      if (o.statut === 'Clos' && q.ton === 'bad' && !o.mesures) return msg('Un cas de travail des enfants ne se clôt qu’avec les mesures prises.', true);
+      if (o.statut !== 'Clos' && q.ton === 'bad' && !o.prochainSuivi) return msg('Fixez la date du prochain suivi.', true);
+      const nouveau = !(S.data.cas || []).some(x => x.id === o.id);
+      try { await GX.ecrireDoc('cas', o); msg('Cas ' + o.id + ' enregistré : ' + q.niv + '.'); if (nouveau && q.ton === 'bad' && !adm()) GX.notifier({ type: 'cas', titre: `Travail des enfants : cas ${o.id}`, detail: `${q.niv} · ${o.age} ans · producteur ${o.producteur}.`, page: 'enfants', ref: o.id }); closeDrawer(); } catch (x) { msg('Enregistrement refusé : ' + x.message, true); }
+    };
+    ACT.gxCasPiece = async () => { const o = lireCas(); const sorte = (document.getElementById('gx-s-cas') || {}).value || 'autre'; const out = await ajouterPieces('cas', o, sorte); if (out) ACT.gxCas({ dataset: { id: out.id } }); };
+    GX.ouvrirRef.enfants = (id) => ACT.gxCas({ dataset: { id } });
+
+    /* ---------- RSPO : échantillon de l'audit interne (ISH B1.1) ---------- */
+    if (!HV11 && PAGES.sci) {
+      if (typeof COLS !== 'undefined' && !COLS.includes('plan_audit')) { COLS.push('plan_audit'); if (!S.data.plan_audit) S.data.plan_audit = []; }
+      const tailleB11 = (y, jalon) => y ? Math.min(y, Math.ceil(Math.sqrt(y) * 2.5 * (jalon === 'B' ? 2 : 1.5))) : 0;
+      GX.tailleB11 = tailleB11;
+      const PS0 = PAGES.sci;
+      PAGES.sci = function () {
+        const h = String(PS0.apply(this, arguments)); if (/Module réservé/.test(h)) return h;
+        const plan = (S.data.plan_audit || []).find(x => x.id === 'PLAN-B11-' + new Date().getFullYear());
+        const P = by(S.data.producteurs || [], 'id');
+        const bloc = `<div class="card"><h2>Échantillon de l’audit interne de l’année <span class="sub">ISH 2024, B1.1</span></h2>
+          <p class="note">La plateforme tire l’échantillon selon la formule B1.1 en commençant par les membres à risque (alerte SIG, non-conformité ouverte, jamais inspectés), puis au hasard, en couvrant chaque village.</p>
+          <div class="toolbar"><label>Jalon <select class="inp" id="gx-b11-j"><option value="A">A (× 1,5)</option><option value="B" ${plan && plan.jalon === 'B' ? 'selected' : ''}>B (× 2)</option></select></label><button class="btn" data-act="gxB11" ${canWrite() ? '' : 'disabled'}>Tirer l’échantillon</button></div>
+          ${plan ? `<p>${chip(plan.echantillon.length + ' membre(s) tirés le ' + dfr(plan.date), 'info')}</p><div class="gx-scroll"><table class="gx-t"><thead><tr><th>Membre</th><th>Village</th><th>Motif</th></tr></thead><tbody>${plan.echantillon.map(x => `<tr><td class="code">${e_(x.id)}</td><td>${e_((P[x.id] || {}).village || '')}</td><td>${e_(x.motif)}</td></tr>`).join('')}</tbody></table></div>` : ''}</div>`;
+        const i0 = h.indexOf('<div class="toolbar"><h2 style="margin:0;font-size:17px">Inspections</h2>');
+        return i0 > 0 ? h.slice(0, i0) + bloc + h.slice(i0) : h + bloc;
+      };
+      ACT.gxB11 = async () => {
+        const jalon = (document.getElementById('gx-b11-j') || {}).value || 'A'; const an = new Date().getFullYear();
+        const act = (S.data.producteurs || []).filter(p => !p.statut || /actif/i.test(p.statut)); const n = tailleB11(act.length, jalon);
+        const parc = S.data.parcelles || [], nc = S.data.nc || [], insp = S.data.inspections || [];
+        const motif = (p) => { if (parc.some(x => x.producteur === p.id && x.alerte && x.alerte !== 'Aucune')) return 'Alerte SIG sur une parcelle'; if (nc.some(x => x.producteur === p.id && x.statut !== 'Clôturée')) return 'Non-conformité ouverte'; if (!insp.some(x => x.producteur === p.id)) return 'Jamais inspecté'; return ''; };
+        const risque = act.filter(p => motif(p)); const reste = act.filter(p => !motif(p)).sort(() => Math.random() - 0.5);
+        const choix = []; risque.forEach(p => { if (choix.length < n) choix.push({ id: p.id, motif: motif(p) }); });
+        const villages = [...new Set(act.map(p => p.village))];
+        villages.forEach(v => { if (choix.length < n && !choix.some(c => (act.find(p => p.id === c.id) || {}).village === v)) { const p = reste.find(q => q.village === v && !choix.some(c => c.id === q.id)); if (p) choix.push({ id: p.id, motif: 'Couverture du village ' + v }); } });
+        reste.forEach(p => { if (choix.length < n && !choix.some(c => c.id === p.id)) choix.push({ id: p.id, motif: 'Tirage au hasard' }); });
+        const o = { id: 'PLAN-B11-' + an, type: 'Plan d’audit interne', date: todayISO, jalon, membres: act.length, taille: n, echantillon: choix, plan: true };
+        try { await GX.ecrireDoc('plan_audit', o); msg(`Échantillon tiré : ${choix.length} membre(s) sur ${act.length} (jalon ${jalon}).`); } catch (x) { msg('Enregistrement refusé : ' + x.message, true); }
+      };
+    }
+
+    /* ---------- Hévéa : règles de la filière et veille ---------- */
+    if (HV11) {
+      if (typeof COLS !== 'undefined' && !COLS.includes('politiques')) { COLS.push('politiques'); if (!S.data.politiques) S.data.politiques = []; }
+      const gRefH = NAV.find(g => g[0] === 'Référentiel'); if (gRefH && !gRefH[1].some(x => x[0] === 'regleshv')) gRefH[1].unshift(['regleshv', 'Règles de la filière hévéa', 'flag']);
+      const REGLES = [
+        ['Cadre légal', 'Loi n° 2017-540 du 3 août 2017 : règles de régulation, de contrôle et de suivi des filières hévéa et palmier à huile. Elle crée l’organe de régulation (article 23), placé sous la tutelle technique du ministre de l’Agriculture et financière du ministre du Budget (article 25).', 'Site du Conseil Hévéa-Palmier à huile-Coco, page Organisation', 'Texte officiel cité par le Conseil'],
+        ['Acheteurs', 'Les sociétés coopératives et leurs unions figurent parmi les acheteurs autorisés (article 5) ; tout acheteur doit détenir un agrément (article 6). L’agrément d’exportateur vaut cinq ans, renouvelable (article 11).', 'Loi n° 2017-540, d’après le site du Conseil', 'Texte officiel cité par le Conseil'],
+        ['Prix', 'Les achats se font à un prix fondé sur le cours international, validé et garanti par l’organe de régulation (article 8). Les ententes pour imposer un prix aux producteurs sont interdites (article 19).', 'Loi n° 2017-540, d’après le site du Conseil', 'Texte officiel cité par le Conseil'],
+        ['Données', 'Les opérateurs transmettent à l’organe leurs données de production, de transformation et de commercialisation (article 17).', 'Loi n° 2017-540, d’après le site du Conseil', 'Texte officiel cité par le Conseil'],
+        ['Fixation du prix', 'Décision n° 0271/CHPC/DG du 29 avril 2026 portant application du dispositif de fixation du prix d’achat du caoutchouc humide, issue de l’accord interprofessionnel du 16 février 2026, en vigueur le 1er mai 2026.', 'KOACI, 20 juin 2026', 'Source presse : vérifier la décision auprès du Conseil'],
+        ['Campagne 2026', 'Prix bord champ égal à 66 % du prix de référence (63 % avant), référence fondée sur le cours SICOM TSR20 de Singapour ajusté des coûts, révisé chaque mois ; suppression de la décote de 2 FCFA par kilo ; primes aux producteurs plafonnées à 10 FCFA par kilo.', 'Agence Ecofin, juin 2026 (annonce du 19 juin à Yamoussoukro)', 'Source presse : vérifier le communiqué officiel'],
+        ['Ristourne', 'Ristourne de 10 FCFA par kilo livré pour les coopératives de production inscrites sur la liste communiquée par le Conseil en début de campagne, pour les livraisons aux ponts-bascules des usines (pas les ponts avancés), en vigueur le 13 octobre 2026.', 'Agence Ivoirienne de Presse, octobre 2026 (communiqué du Conseil)', 'Source presse : vérifier le communiqué officiel'],
+      ];
+      PAGES.regleshv = () => {
+        const tab = S.gxHvTab || 'regles'; const L = (S.data.politiques || []).slice().sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
+        const prix = S.cfg.prixOfficiel;
+        return phead('Référentiel · filière hévéa en Côte d’Ivoire', 'Règles de la filière hévéa', 'Ce que la loi et l’organe de régulation imposent aux coopératives, avec la source de chaque règle. Une règle tirée de la presse reste à vérifier sur le texte officiel du Conseil avant un audit. Le prix bord champ change chaque mois : mettez-le à jour dans les Paramètres pour que chaque achat sous le prix soit refusé.', 'documents',
+          `${chip(prix ? 'Prix bord champ saisi : ' + nf(prix) + ' FCFA/kg' : 'Prix bord champ non saisi', prix ? 'info' : 'bad')}${chip(L.filter(p => !p.validation).length + ' texte(s) à confirmer', L.some(p => !p.validation) ? 'warn' : 'ok')}`) +
+          `<div class="gx-tabs"><button type="button" data-act="gxHvTab" data-t="regles" class="${tab === 'regles' ? 'on' : ''}">Règles et sources</button><button type="button" data-act="gxHvTab" data-t="veille" class="${tab === 'veille' ? 'on' : ''}">Veille réglementaire</button></div>` +
+          (tab === 'regles' ? tableHTML(['Sujet', 'Règle', 'Source', 'Fiabilité'], REGLES.map(r => `<tr><td><b>${e_(r[0])}</b></td><td>${e_(r[1])}</td><td class="note">${e_(r[2])}</td><td>${chip(r[3], /presse/.test(r[3]) ? 'warn' : 'ok')}</td></tr>`)) + '<p class="note">Le règlement européen sur la déforestation (RDUE) s’applique aussi au caoutchouc : la plateforme le suit dans « Recherche et dossier EUDR ».</p>'
+            : `<div class="card"><div class="toolbar"><span class="sp"></span><button class="btn primary" data-act="gxPolHv" ${canWrite() ? '' : 'disabled'}>+ Texte ou décision</button></div>${L.length ? `<table class="gx-t"><thead><tr><th>Date</th><th>Texte</th><th>Effet</th><th>État</th></tr></thead><tbody>${L.map(p => `<tr class="clk" data-act="gxPolHv" data-id="${e_(p.id)}"><td>${p.date ? dfr(p.date) : '—'}</td><td><b>${e_(p.titre)}</b><div class="note">${e_(p.reference || '')}</div></td><td>${e_(p.effet || '')}</td><td>${p.validation ? chip('Vérifié', 'ok') : chip('À CONFIRMER', 'bad')}</td></tr>`).join('')}</tbody></table>` : '<p class="note">Aucun texte enregistré. Ajoutez chaque nouvelle décision du Conseil avec son texte officiel joint.</p>'}</div>`);
+      };
+      ACT.gxHvTab = (el) => { S.gxHvTab = el.dataset.t; render(); };
+      const SORTES_POLH = { officiel: 'Texte officiel', communique: 'Communiqué', autre: 'Autre document' };
+      ACT.gxPolHv = (el) => {
+        const p = el && el.dataset && el.dataset.id ? (S.data.politiques || []).find(x => x.id === el.dataset.id) : null; const x = p || {}; S.editing = { gxPolHv: p ? p.id : null };
+        drawer(p ? p.titre : 'Nouveau texte ou décision', `<div class="form"><label class="wide">Titre<input class="inp" id="gx-ph-t" value="${e_(x.titre || '')}"></label><label>Date<input class="inp" type="date" id="gx-ph-d" value="${e_(x.date || '')}"></label><label>Référence<input class="inp" id="gx-ph-r" value="${e_(x.reference || '')}"></label><label class="wide">Effet pour la coopérative<textarea class="inp" id="gx-ph-e" rows="2">${e_(x.effet || '')}</textarea></label></div>
+          ${p ? `<div class="card">${GX.listeHTML(p.pieces, SORTES_POLH)}<div class="toolbar" style="margin-top:8px">${selSorte('gx-s-polh', SORTES_POLH)}${btnAjout('gxPolHvPiece')}</div></div>` : ''}`, 'gxPolHvSave', p && adm() && !p.validation ? `<button class="btn" data-act="gxPolHvValider" ${(p.pieces || []).some(q => q.sorte === 'officiel') ? '' : 'disabled'}>Marquer « Vérifié »</button>` : '');
+      };
+      const lirePh = () => { const id0 = S.editing && S.editing.gxPolHv; const p = id0 ? (S.data.politiques || []).find(x => x.id === id0) : null; return { ...(p || {}), id: p ? p.id : nextId(S.data.politiques || [], 'POL-', 4), titre: val('gx-ph-t'), date: val('gx-ph-d'), reference: val('gx-ph-r'), effet: val('gx-ph-e'), maj: todayISO }; };
+      ACT.gxPolHvSave = async () => { const o = lirePh(); if (!o.titre) return msg('Indiquez le titre.', true); try { await GX.ecrireDoc('politiques', o); msg('Texte enregistré : à confirmer.'); closeDrawer(); } catch (x) { msg('Enregistrement refusé : ' + x.message, true); } };
+      ACT.gxPolHvPiece = async () => { const sorte = (document.getElementById('gx-s-polh') || {}).value || 'autre'; const out = await ajouterPieces('politiques', lirePh(), sorte); if (out) ACT.gxPolHv({ dataset: { id: out.id } }); };
+      ACT.gxPolHvValider = async () => { if (!adm()) return; const o = lirePh(); o.validation = { par: GX.email, le: new Date().toISOString() }; try { await GX.ecrireDoc('politiques', o); msg('Texte vérifié.'); ACT.gxPolHv({ dataset: { id: o.id } }); } catch (x) { msg('Enregistrement refusé : ' + x.message, true); } };
+    }
   }
 
 })();
