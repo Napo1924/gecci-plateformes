@@ -1,0 +1,4 @@
+-- Lot 7 (plan validé par Emmanuel le 22/12/2026) : registre « insp_plan » de la campagne d'inspection interne
+-- (membres de l'échantillon, inspecteur affecté, date prévue, état), ouvert comme le registre des inspections.
+alter table public.ra_docs drop constraint ra_docs_collection_check;
+alter table public.ra_docs add constraint ra_docs_collection_check check (collection = any (array['config','producteurs','parcelles','achats','lots','ventes','inspections','nc','audits','formations','plaintes','cas','primes','couts','prospects','diag','exig','docs','risques','ac','preuves','contrat','factures','echanges','juridique','transmissions','satisf','reclient','concurrents','ethique','ft_preuves','ft_ventes','ft_pdf','ft_ag','ft_exploitants','clmrs_eval','clmrs_menages','clmrs_visites','clmrs_suivi','clmrs_personnel','clmrs_acteurs','ombrage_inv','rapport_diag','plaintes_comite','aa_systeme','insp_plan']::text[]));
