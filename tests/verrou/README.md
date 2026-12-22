@@ -32,3 +32,7 @@ fakesupa.js remplace le client Supabase : chaque requête est exécutée dans la
 ## Lot 7 — inspection interne façon FIA et CAPA
 
 `node test_lot7.js` (base `t` avec la migration 20261222230000) : planification de l’échantillon (registre « insp_plan »), affectation avec refus d’un inspecteur du même nom de famille, inspection depuis le plan, attestation d’indépendance, GPS contrôlé (Côte d’Ivoire), photo prouvée par le dépôt, revue puis décision signée sur le statut du membre (1.4.3) et retour au producteur, notification des suspensions, import Excel des inspections avec création des NC, rapport final et auto-évaluation (1.4.2), CAPA des NC (dates, trois « pourquoi », vérificateur différent de l’inspecteur). 26 contrôles.
+
+## Lot 8 — audit interne complet
+
+`node test_lot8.js` (base `t` avec la migration 20261222240000) : registres « audit_dossier » et « auditeurs » réservés au module Audits (entretiens non lisibles sans accès), taille d’échantillon (racine carrée, 3 au moins) et entretiens minimum (tableau AR9) des Règles d’audit RA SA-R-GA-5-V1, registre des auditeurs et engagements, dossier à 8 onglets, plan et périmètre, échantillon selon le risque (aire protégée, risque moyen, villages), liste de contrôle par exigence avec guide et preuve de la plateforme, constats créés par les NC, entretiens, création des NC liées à l’audit, documents, piste d’audit horodatée, clôture bloquée puis acceptée avec mise à jour du résumé de l’audit, notification. 25 contrôles.
