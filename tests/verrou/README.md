@@ -24,3 +24,7 @@ fakesupa.js remplace le client Supabase : chaque requête est exécutée dans la
 ## Lot 5 — réclamations : comité et Protocole de résolution
 
 `node test_lot5.js` (base `t` avec la migration 20261222210000) : registre « plaintes_comite » gardé par le module Réclamations, comité (représentants des membres, formation, femmes, canaux), bascule automatique vers le Protocole de résolution de l’Annexe sociale v1.3 pour les atteintes aux droits, 6 étapes et échéances (48 h, 48 h, 4, 12 et 52 semaines ; 10 et 50 semaines après un audit), test de gravité à 4 questions, notification à l’administrateur, clôture refusée sans corrections, causes, suivi, retour au plaignant et protection contre les représailles, procédure ordinaire 7 et 30 jours avec retard signalé, documents. 24 contrôles.
+
+## Lot 6 — travail des enfants : évaluer et traiter, Protocole, SSRTE
+
+`node test_lot6.js` (base `t` avec la migration 20261222220000) : registre « aa_systeme » gardé par le module « cas », validation de la procédure réservée à l’administrateur (refus de la base), suivi des exigences 5.1.1 à 5.1.8, procédure signée déposée, soumise puis validée avec sa version (une nouvelle version demande une nouvelle validation), qualification des cas selon les règles ivoiriennes du manuel, enquête détaillée, Protocole de résolution et clôture contrôlée, notifications, documents, passage d’une visite SSRTE à la fiche de cas pré-remplie. 29 contrôles.
