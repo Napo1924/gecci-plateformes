@@ -56,3 +56,7 @@ fakesupa.js remplace le client Supabase : chaque requête est exécutée dans la
 ## Lot 11 — RSPO (norme ISH 2024) et Hévéa (loi n° 2017-540, Conseil Hévéa-Palmier à huile-Coco)
 
 `node test_lot11.js` (base `t` avec la migration 20261222290000) : « Conforme » des indicateurs ISH (`gap`) et des exigences hévéa (`exig`) et vérification des textes (`politiques`) réservés à l’administrateur (refus de la base), registre du travail des enfants (`cas`) rangé dans le module Réclamations, fiche de preuve par indicateur ou exigence (documents, soumission, notification, validation), qualification des cas (moins de 18 ans, aide familiale permise sous les conditions ISH 3.2 jalon B, travail dangereux), suivi obligatoire, échantillon de l’audit interne ISH B1.1 (√y × 2,5 × 1,5 ou × 2) tiré en priorité sur les membres à risque (`plan_audit`), page des règles de la filière hévéa avec sources et fiabilité, veille réglementaire. 23 contrôles.
+
+## Balayage complet avant usage
+
+`node test_balayage.js` : ouvre chaque page des 8 plateformes (RA, Fairtrade, RSPO, Hévéa, ISO 9001, 14001, 45001, 22000), en administrateur puis en éditeur, avec des données (dont une plainte sans date), ouvre les fiches de chaque page et chaque article et document ISO, et signale toute erreur JavaScript ou page vide. 32 contrôles. Il a trouvé que les pages Plaintes plantaient sur une plainte sans date (date vide à l’import) : `addDays` renvoie maintenant une date vide et les tris par date acceptent les dates manquantes.
