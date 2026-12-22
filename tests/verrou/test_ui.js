@@ -14,7 +14,7 @@ async function su(sql, p) { const c = await pool.connect(); try { return (await 
 async function open(file, email, type) {
   let html = fs.readFileSync(REPO + file, 'utf8');
   const hook = type === 'A'
-    ? 'window.__T = { get S() { return S; }, go: (p) => go(p), put: (...a) => put(...a), saveCfg: (...a) => saveCfg(...a), derive: () => derive(), NAV, PAGES };\n'
+    ? 'window.__T = { get S() { return S; }, go: (p) => go(p), put: (...a) => put(...a), saveCfg: (...a) => saveCfg(...a), derive: () => derive(), NAV, PAGES, get REF() { return REF; } };\n'
     : 'window.__T = { get S() { return S; }, go: (p, a) => go(p, a), put: (...a) => put(...a), merge: (...a) => merge(...a), PAGES };\n';
   if (!html.includes(START)) throw new Error('module absent de ' + file);
   html = html.replace(START, hook + START);
@@ -53,7 +53,8 @@ async function seed() {
     ($1,'producteurs','P1','{"id":"P1","nom":"Kouassi","prenoms":"Ama","statut":"Actif","village":"Doké"}'),
     ($1,'primes','V1','{"id":"V1","montant":125000,"date":"2026-11-02"}'),
     ($1,'cas','C1','{"id":"C1","statut":"Identifié","producteur":"P1"}'),
-    ($1,'plaintes','PL1','{"id":"PL1","objet":"test"}')`, [g]);
+    ($1,'plaintes','PL1','{"id":"PL1","objet":"test"}'),
+    ($1,'audits','AU1','{"id":"AU1","type":"Audit blanc","date":"2026-12-01","auditeur":"GEC-CI","perimetre":"Coop","nbNCmaj":0,"nbNCmin":2,"decision":"Prêt sous conditions","conclusion":"Deux NC mineures"}')`, [g]);
   const pg = (await runAs(A, `select public.palm_create_group('rspo','Groupe RSPO test') g`)).data[0].g;
   await runAs(A, `select public.palm_add_member($1,'editeur@test','editeur')`, [pg]);
   await runAs(A, `insert into palm_docs(group_id,collection,id,data) values ($1,'config','main','{"groupe":"Groupe RSPO test"}'),($1,'producteurs','P1','{"id":"P1","nom":"Yao"}'),($1,'plaintes','PL1','{"id":"PL1","objet":"plainte confidentielle"}')`, [pg]);
@@ -71,7 +72,7 @@ async function seed() {
   /* ---------- Rainforest Alliance : compte simple (éditeur) ---------- */
   let p = await open('rainforest-alliance.html', 'editeur@test', 'A');
   let T = p.w.__T, VM = p.w.__VM;
-  ok(VM.charge && VM.cat.length === 18, `RA éditeur : catalogue lu (${VM.cat.length} modules verrouillés)`);
+  ok(VM.charge && VM.cat.length === 19, `RA éditeur : catalogue lu (${VM.cat.length} modules verrouillés)`);
   ok(T.S.data.producteurs.length === 1 && T.S.data.primes.length === 0 && T.S.data.cas.length === 0, `RA éditeur : producteurs reçus (${T.S.data.producteurs.length}), primes (${T.S.data.primes.length}) et cas (${T.S.data.cas.length}) non transmis par la base`);
   const navPrime = T.NAV.flatMap(g => g[1]).find(i => i[0] === 'prime');
   ok(navPrime && navPrime[2] === 'lock', 'RA éditeur : cadenas sur « Prime et versements » dans le menu');
@@ -115,6 +116,34 @@ async function seed() {
   ok(p.errors.length === 0, 'RA admin : aucune erreur JavaScript' + (p.errors.length ? ' — ' + p.errors.slice(0, 3).join(' | ') : ''));
   p.close();
 
+  /* ---------- Diagnostic et audit blanc : l'administrateur note, le rapport est publié ---------- */
+  p = await open('rainforest-alliance.html', 'admin@test', 'A'); T = p.w.__T;
+  { const f = T.REF.diag[0]; const sid = (x) => String(x).replace(/[^A-Za-z0-9_\-.~:@+]/g, '_');
+    for (const it of f.items.slice(0, 2)) await T.put('diag', { id: sid(f.code + '-' + it.k), form: f.code, k: it.k, note: '2' });
+    T.go('diagnostic'); await sleep(1200); }
+  let rap = await su(`select data from ra_docs where collection='rapport_diag' and group_id=$1`, [ids.g]);
+  ok(rap.length === 1 && rap[0].data.formulaires && rap[0].data.formulaires[0].n === 2, 'RA admin : rapport de diagnostic publié après la notation');
+  const nbPub = (await su(`select count(*)::int n from ra_journal where collection='rapport_diag'`))[0].n;
+  T.go('tableau'); await sleep(300); T.go('diagnostic'); await sleep(800);
+  ok((await su(`select count(*)::int n from ra_journal where collection='rapport_diag'`))[0].n === nbPub, 'RA admin : pas de nouvelle publication quand rien ne change');
+  ok(p.errors.length === 0, 'RA admin diagnostic : aucune erreur JavaScript' + (p.errors.length ? ' — ' + p.errors.slice(0, 3).join(' | ') : ''));
+  p.close();
+  p = await open('rainforest-alliance.html', 'editeur@test', 'A'); T = p.w.__T;
+  ok(T.S.data.diag.length === 0 && T.S.data.rapport_diag.length === 1, 'RA éditeur : notes du diagnostic non transmises, rapport reçu');
+  T.go('diagnostic'); await sleep(300); h = pageHTML(p);
+  ok(/Rapport en lecture seule/.test(h) && /Indice de maturité/.test(h) && !/dg-note/.test(h), 'RA éditeur : Diagnostic affiche le rapport, sans les cases de notation');
+  ok(T.NAV.flatMap(g => g[1]).find(i => i[0] === 'diagnostic')[2] !== 'lock', 'RA éditeur : pas de cadenas sur Diagnostic (rapport consultable)');
+  T.go('audits'); await sleep(300); h = pageHTML(p);
+  ok(T.S.data.audits.length === 1 && /Rapport en lecture seule/.test(h) && /Prêt sous conditions/.test(h) && !/data-act="newAud"/.test(h) && !/data-act="editAud"/.test(h), 'RA éditeur : Audit blanc visible en lecture seule, sans saisie');
+  ok(await T.put('audits', { id: 'AU2', type: 'Audit blanc' }) === false, 'RA éditeur : saisie d’un audit refusée');
+  ok(await T.put('diag', { id: 'X', note: '0' }) === false, 'RA éditeur : saisie du diagnostic refusée');
+  { const r = await runAs(U['editeur@test'], `insert into ra_docs(group_id,collection,id,data) values ($1,'rapport_diag','main','{}') on conflict (group_id,collection,id) do update set data = excluded.data`, [ids.g]);
+    ok(!!r.error, 'RA éditeur : modification du rapport refusée par la base'); }
+  { const r = await runAs(U['editeur@test'], `insert into ra_docs(group_id,collection,id,data) values ($1,'audits','AU9','{}')`, [ids.g]);
+    ok(!!r.error, 'RA éditeur : écriture directe d’un audit refusée par la base'); }
+  ok(p.errors.length === 0, 'RA éditeur diagnostic : aucune erreur JavaScript' + (p.errors.length ? ' — ' + p.errors.slice(0, 3).join(' | ') : ''));
+  p.close();
+
   /* ---------- l'éditeur recharge : Prime ouverte, Cas toujours fermé ---------- */
   p = await open('rainforest-alliance.html', 'editeur@test', 'A'); T = p.w.__T;
   ok(T.S.data.primes.length === 1 && T.S.data.cas.length === 0, 'RA éditeur après accès : primes reçues, cas toujours non transmis');
@@ -146,7 +175,7 @@ async function seed() {
 
   /* ---------- Hévéa ---------- */
   p = await open('hevea.html', 'admin@test', 'A');
-  ok(p.w.__VM.charge && p.w.__VM.cat.length === 7, 'Hévéa admin : verrou chargé (7 modules au catalogue)');
+  ok(p.w.__VM.charge && p.w.__VM.cat.length === 8, 'Hévéa admin : verrou chargé (8 modules au catalogue)');
   p.w.__T.go('acces'); await sleep(900); ok(/Audits interne/.test(pageHTML(p)), 'Hévéa admin : le module Audits figure dans la page des accès');
   ok(p.errors.length === 0, 'Hévéa : aucune erreur JavaScript' + (p.errors.length ? ' — ' + p.errors.slice(0, 3).join(' | ') : ''));
   p.close();
@@ -158,6 +187,9 @@ async function seed() {
   T.go('doc', 'REG-Q-09'); await sleep(200); ok(!/Module réservé/.test(pageHTML(p)), 'ISO éditeur : le registre des non-conformités reste ouvert');
   T.go('registres'); await sleep(200); ok(/réservé à l’administrateur/.test(pageHTML(p)), 'ISO éditeur : les registres réservés sont signalés dans la liste');
   T.go('parametres'); await sleep(200); ok(/Module réservé/.test(pageHTML(p)), 'ISO éditeur : Paramètres fermé');
+  T.go('diag'); await sleep(200); ok(/Rapport en lecture seule/.test(pageHTML(p)) && /Maturité/.test(pageHTML(p)) && !/data-diag=/.test(pageHTML(p)), 'ISO éditeur : Diagnostic initial affiché en rapport, sans notation');
+  { let refus = false; try { await T.merge('matrice', '4.1', { diag: '2' }); } catch (e) { refus = true; } ok(refus, 'ISO éditeur : note de diagnostic refusée par la base');
+    let okStatut = true; try { await T.merge('matrice', '4.1', { statut: 'Partiel' }); } catch (e) { okStatut = false; } ok(okStatut, 'ISO éditeur : la matrice de conformité reste modifiable'); }
   ok(/Accès aux modules/.test(p.doc.querySelector('#nav').innerHTML), 'ISO éditeur : entrée « Accès aux modules » dans le menu');
   let thrown = false; try { await T.put('reg_RAP-Q-01', 'R2', {}); } catch (e) { thrown = true; } ok(thrown, 'ISO éditeur : saisie dans un registre réservé refusée');
   ok(p.errors.length === 0, 'ISO éditeur : aucune erreur JavaScript' + (p.errors.length ? ' — ' + p.errors.slice(0, 3).join(' | ') : ''));

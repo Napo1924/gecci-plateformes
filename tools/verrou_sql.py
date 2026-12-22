@@ -253,3 +253,88 @@ alter table public.ra_docs add constraint ra_docs_collection_check check (collec
 OUT.write_text(sql, encoding='utf-8')
 print(OUT.relative_to(ROOT), len(sql), 'caractères')
 print('ISO :', json.dumps({k: v for k, v in codes.items()}, ensure_ascii=False))
+
+# ---------------------------------------------------------------------------
+# Migration 2 (22/12/2026, après-midi) : Diagnostic et Audit blanc réservés à
+# l'administrateur pour la saisie ; leurs rapports restent visibles par tous.
+# ---------------------------------------------------------------------------
+OUT2 = ROOT / 'supabase/migrations/20261222140000_verrou_diagnostic_audit_blanc.sql'
+
+def famille2(f, ajouts, maj, champs=None):
+    rows = ",\n  ".join(f"({q(m)}, {q(l)}, {arr(c)}, {arr(lc)}, true, {o})" for m, l, c, lc, o in ajouts)
+    upd = "\n".join(f"update public.{f}_modules set libelle = {q(l)}, collections_lecture = {arr(lc)}, rapport = true where module = {q(m)};" for m, l, lc in maj)
+    s = f"""
+-- ----- famille {f}_* -----
+alter table public.{f}_modules add column collections_lecture text[] not null default '{{}}';
+alter table public.{f}_modules add column rapport boolean not null default false;
+comment on column public.{f}_modules.collections_lecture is 'Registres de ce module que tout membre du groupe peut lire (rapports) ; l''écriture reste réservée.';
+comment on column public.{f}_modules.rapport is 'Vrai si la page montre un rapport en lecture seule aux membres sans accès.';
+{"insert into public." + f + "_modules(module, libelle, collections, collections_lecture, rapport, ordre) values" + chr(10) + "  " + rows + ";" if ajouts else ""}
+{upd}
+
+-- lecture : registre libre, ou accès au module, ou rapport lisible par tous les membres
+create or replace function public.{f}_peut_lire(g uuid, c text) returns boolean
+language sql stable security definer set search_path to '' as $$
+  select public.{f}_peut_collection(g, c)
+      or (public.{f}_role(g) is not null and exists (select 1 from public.{f}_modules mo where c = any(mo.collections_lecture))) $$;
+revoke execute on function public.{f}_peut_lire(uuid, text) from public, anon;
+grant execute on function public.{f}_peut_lire(uuid, text) to authenticated;
+drop policy if exists {f}_docs_lecture on public.{f}_docs;
+create policy {f}_docs_lecture on public.{f}_docs for select to authenticated using (public.{f}_peut_lire(group_id, collection));
+
+drop function if exists public.{f}_mes_modules(uuid);
+create function public.{f}_mes_modules(p_group uuid)
+returns table(module text, libelle text, collections text[], autorise boolean, ordre int, rapport boolean)
+language sql stable security definer set search_path to '' as $$
+  select mo.module, mo.libelle, mo.collections, public.{f}_peut(p_group, mo.module), mo.ordre, mo.rapport
+  from public.{f}_modules mo where public.{f}_role(p_group) is not null order by mo.ordre $$;
+revoke execute on function public.{f}_mes_modules(uuid) from public, anon;
+grant execute on function public.{f}_mes_modules(uuid) to authenticated;
+"""
+    if champs:
+        lignes = ", ".join(f"({q(c)}, {q(k)}, {q(m)})" for c, k, m in champs)
+        s += f"""
+-- champs protégés dans un registre ouvert (ex. la note de diagnostic dans la matrice ISO)
+create table public.{f}_champs_gardes (collection text not null, cle text not null, module text not null references public.{f}_modules(module) on delete cascade, primary key (collection, cle));
+alter table public.{f}_champs_gardes enable row level security;
+create policy {f}_champs_gardes_lecture on public.{f}_champs_gardes for select to authenticated using (true);
+revoke all on public.{f}_champs_gardes from public, anon, authenticated;
+grant select on public.{f}_champs_gardes to authenticated;
+insert into public.{f}_champs_gardes(collection, cle, module) values {lignes};
+create or replace function public.{f}_champs_garde() returns trigger
+language plpgsql security definer set search_path to '' as $$
+declare r record; vieux jsonb;
+begin
+  if (select auth.uid()) is null or public.{f}_role(new.group_id) = 'admin' then return new; end if;
+  if not exists (select 1 from public.{f}_champs_gardes c where c.collection = new.collection) then return new; end if;
+  if tg_op = 'UPDATE' then vieux := old.data;
+  else select d.data into vieux from public.{f}_docs d where d.group_id = new.group_id and d.collection = new.collection and d.id = new.id;
+       vieux := coalesce(vieux, '{{}}'::jsonb);
+  end if;
+  for r in select c.cle, c.module, mo.libelle from public.{f}_champs_gardes c join public.{f}_modules mo on mo.module = c.module where c.collection = new.collection loop
+    if (new.data -> r.cle) is distinct from (vieux -> r.cle) and not public.{f}_peut(new.group_id, r.module) then
+      raise exception 'Module réservé à l''administrateur : %', r.libelle using errcode = '42501';
+    end if;
+  end loop;
+  return new;
+end $$;
+revoke execute on function public.{f}_champs_garde() from public, anon, authenticated;
+create trigger {f}_docs_champs_garde before insert or update on public.{f}_docs for each row execute function public.{f}_champs_garde();
+"""
+    return s
+
+sql2 = f"""-- GEC-CI Pro : Diagnostic et Audit blanc réservés à l'administrateur pour la saisie (22/12/2026)
+-- Demande d'Emmanuel : verrouiller aussi l'audit blanc et le diagnostic, en laissant visibles les rapports.
+-- Rainforest Alliance, Fairtrade et Hévéa : le rapport de diagnostic est publié dans rapport_diag (lisible par tous
+-- les membres) ; les audits restent lisibles par tous les membres mais seuls l'administrateur et les personnes
+-- à qui il ouvre le module les saisissent. ISO : la note de diagnostic de la matrice et le diagnostic express sont réservés.
+-- Généré par tools/verrou_sql.py.
+
+alter table public.ra_docs drop constraint ra_docs_collection_check;
+alter table public.ra_docs add constraint ra_docs_collection_check check (collection = any ({arr(RA_OLD_COLS + RA_NEW_COLS + ['rapport_diag'])}));
+{famille2('ra', [('diagnostic', 'Diagnostic client', ['diag', 'rapport_diag'], ['rapport_diag'], 19)], [('audits', 'Audits interne et blanc', ['audits'])])}
+{famille2('palm', [('diagnostic', 'Diagnostic client (Hévéa)', ['diag', 'rapport_diag'], ['rapport_diag'], 8)], [('audits', 'Audits interne et blanc (Hévéa)', ['audits'])])}
+{famille2('iso', [('diag', 'Diagnostic initial', ['diag'], [], 7)], [], champs=[('matrice', 'diag', 'diag')])}
+"""
+OUT2.write_text(sql2, encoding='utf-8')
+print(OUT2.relative_to(ROOT), len(sql2), 'caractères')
