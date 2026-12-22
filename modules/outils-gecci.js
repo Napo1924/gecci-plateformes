@@ -1616,4 +1616,212 @@
     }
   }
 
+  /* =================================================================
+     Lot 8 · audit interne complet : dossier d'audit (plan, phases,
+     échantillon selon le risque, liste de contrôle par exigence,
+     entretiens, constats et NC, documents, piste d'audit, rapport)
+     et registre des auditeurs avec leurs engagements.
+     Repères : Rainforest Alliance, Règles d'audit SA-R-GA-5-V1
+     (9 août 2024, applicables depuis le 1er septembre 2024), appliquées
+     ici à l'audit interne comme préparation à l'audit de l'organisme.
+     ================================================================= */
+  if (PAGES.audits && ACT.saveAud && document.getElementById('ra14')) {
+    ['audit_dossier', 'auditeurs'].forEach(c => { if (typeof COLS !== 'undefined' && !COLS.includes(c)) { COLS.push(c); if (!S.data[c]) S.data[c] = []; } });
+    let ITEMS = []; try { ITEMS = JSON.parse(document.getElementById('ra14').textContent).items || []; } catch (x) { }
+    const CHAPITRES = [['1', 'Gestion'], ['2', 'Traçabilité'], ['3', 'Revenu et responsabilité partagée'], ['4', 'Agriculture'], ['5', 'Social'], ['6', 'Environnement'], ['R', 'Règlement européen (RDUE)']];
+    const PHASES = [['plan', 'Plan d’audit communiqué'], ['ouverture', 'Réunion d’ouverture'], ['installations', 'Visite des installations'], ['systeme', 'Revue du système de gestion et des documents'], ['entretiens', 'Entretiens et dossiers des travailleurs'], ['terrain', 'Visites des exploitations de l’échantillon'], ['cloture', 'Réunion de clôture'], ['rapport', 'Rapport remis']];
+    // Règles d'audit SA-R-GA-5-V1, tableau AR9 : entretiens minimum selon le nombre de travailleurs non administratifs
+    const AR9 = [[5, 'tous', 'tous'], [10, 6, 6], [50, 9, 6], [100, 15, 7], [250, 20, 10], [500, 32, 12], [1500, 40, 15], [4000, 50, 18], [Infinity, 65, 25]];
+    const CATS_ENT = ['Producteur', 'Productrice', 'Travailleur', 'Travailleuse', 'Jeune', 'Comité (réclamation, genre, évaluer et traiter)', 'Direction ou personnel', 'Communauté ou autorité locale'];
+    const TYPES_CST = ['NC majeure', 'NC mineure', 'Observation', 'Point d’attention'];
+    const SORTES_AUD = { plan: 'Plan d’audit', presence: 'Liste de présence (ouverture ou clôture)', photo: 'Photo', preuve: 'Preuve d’un constat', rapport: 'Rapport signé', autre: 'Autre document' };
+    const SORTES_AUDITEUR = { confidentialite: 'Accord de confidentialité signé', impartialite: 'Engagement d’impartialité signé', conflits: 'Déclaration de conflits d’intérêts', cv: 'CV ou certificat de formation', autre: 'Autre document' };
+    const audDe = (id) => (S.data.audits || []).find(a => a.id === id);
+    const dosDe = (id) => (S.data.audit_dossier || []).find(x => x.id === id) || { id, controle: {}, entretiens: [], constats: [], echantillon: [], phases: {}, equipe: [], perimetre: CHAPITRES.map(c => c[0]), trace: [] };
+    const AUD = () => S.data.auditeurs || [];
+    const ilYa12 = (iso) => iso && iso >= addDays(todayISO, -365);
+    const engage = (a) => !!(a && ilYa12(a.confidentialiteLe) && ilYa12(a.impartialiteLe) && ilYa12(a.conflitsLe));
+    const prvDe = (num) => (S.data.preuves || []).find(p => p.num === num);
+    const itemsPerimetre = (d) => ITEMS.filter(i => (d.perimetre || []).includes(i.num[0]));
+    async function ecrireDos(d, action) {
+      const o = { ...d, trace: [...(d.trace || []), { le: new Date().toISOString(), par: GX.email || '', action }].slice(-500), maj: todayISO };
+      await GX.ecrireDoc('audit_dossier', o); return o;
+    }
+    GX.audTailleEchantillon = (n) => n <= 0 ? 0 : n < 3 ? n : Math.max(3, Math.ceil(Math.sqrt(n)));
+    GX.audEntretiensMin = (n) => { const r = AR9.find(x => n <= x[0]); return r ? { total: r[1], individuels: r[2] } : null; };
+
+    // échantillon d'exploitations : racine carrée arrondie au-dessus (3 au moins), au moins 20 % à risque élevé dont la moitié en aire protégée, au moins 10 % à risque moyen, tous les villages représentés
+    function calculerEchantillon() {
+      const P = (S.data.producteurs || []).filter(p => !p.statut || /actif/i.test(p.statut));
+      const pa = S.data.parcelles || [];
+      const info = P.map(p => { const ps = pa.filter(x => x.producteur === p.id); const niv = ps.reduce((m, x) => { const r = x.risque || (GX.risqueCalcule ? GX.risqueCalcule(x).niveau : 'Faible'); return (RANG[r] || 0) > (RANG[m] || 0) ? r : m; }, 'Faible'); return { p, niv, prot: ps.some(x => x.zoneProtegee), nc: (S.data.nc || []).some(n => n.producteur === p.id && !(n.statut === 'Fermé' || n.statut === 'Vérifié efficace')) }; });
+      const n = GX.audTailleEchantillon(info.length); const pris = new Map(); const add = (x, m) => { if (pris.size < n && !pris.has(x.p.id)) pris.set(x.p.id, { id: x.p.id, village: x.p.village || '', motif: m }); };
+      const melange = (L) => L.map(x => [Math.random(), x]).sort((a, b) => a[0] - b[0]).map(x => x[1]);
+      const hauts = info.filter(x => x.niv === 'Élevé'), prot = hauts.filter(x => x.prot), moy = info.filter(x => x.niv === 'À vérifier');
+      const nH = Math.ceil(n * 0.2), nM = Math.ceil(n * (hauts.length ? 0.1 : 0.2));
+      melange(prot).slice(0, Math.ceil(nH / 2)).forEach(x => add(x, 'Risque élevé : aire protégée'));
+      melange(hauts).filter(x => !pris.has(x.p.id)).slice(0, Math.max(0, nH - [...pris.values()].length)).forEach(x => add(x, 'Risque élevé de déforestation'));
+      const avant = pris.size; melange(moy).slice(0, nM).forEach(x => add(x, 'Risque moyen (à vérifier)')); void avant;
+      melange(info.filter(x => x.nc)).forEach(x => { if (pris.size < n) add(x, 'Non-conformité ouverte'); });
+      const villages = [...new Set(info.map(x => x.p.village || ''))];
+      villages.forEach(v => { if (![...pris.values()].some(e => e.village === v)) { const c = melange(info.filter(x => (x.p.village || '') === v))[0]; if (c && pris.size < n) add(c, 'Représentation du village ' + (v || 'non renseigné')); } });
+      melange(info).forEach(x => add(x, 'Tirage au hasard'));
+      return { taille: n, total: info.length, liste: [...pris.values()].map(e => ({ ...e, visiteLe: '', resultat: '' })), hauts: hauts.length, moyens: moy.length };
+    }
+
+    // ----- page : liste, registre des auditeurs, ou dossier d'un audit -----
+    const PA0 = PAGES.audits;
+    PAGES.audits = function () {
+      const h0 = String(PA0.apply(this, arguments)); if (/Module réservé/.test(h0)) return h0;
+      if (S.gxAud && audDe(S.gxAud)) return dossierHTML(S.gxAud);
+      const L = (S.data.audits || []).filter(a => /interne|blanc/i.test(a.type || ''));
+      const dossiers = `<div class="card"><h2>Dossiers d’audit interne et blanc <span class="sub">plan, échantillon, liste de contrôle, entretiens, constats, piste d’audit, rapport</span></h2>${L.length ? `<table class="gx-t"><tbody>${L.map(a => { const d = dosDe(a.id); const st = d.cloture ? chip('Clôturé le ' + dfr(d.cloture), 'ok') : chip('En cours', 'info'); return `<tr><td class="code">${e_(a.id)}</td><td>${e_(a.type)} · ${dfr(a.date)}</td><td>${st}</td><td><button class="btn small" data-act="gxAudOuvrir" data-id="${e_(a.id)}">Ouvrir le dossier</button></td></tr>`; }).join('')}</tbody></table>` : '<p class="note">Créez d’abord un audit interne ou blanc avec « + Nouvel audit », puis ouvrez son dossier.</p>'}</div>`;
+      const A = AUD();
+      const auditeurs = `<div class="card"><h2>Auditeurs et engagements <span class="sub">confidentialité, impartialité, conflits d’intérêts, renouvelés chaque année</span></h2>${A.length ? `<table class="gx-t"><thead><tr><th>Auditeur</th><th>Organisation</th><th>Qualification</th><th>Engagements</th><th></th></tr></thead><tbody>${A.map(a => `<tr><td>${e_(a.nom)}</td><td>${e_(a.organisation || '')}</td><td>${e_(a.qualification || '')}</td><td>${engage(a) ? chip('À jour', 'ok') : chip('Engagements à signer ou à renouveler', 'bad')}</td><td><button class="btn small" data-act="gxAuditeur" data-id="${e_(a.id)}">Fiche</button></td></tr>`).join('')}</tbody></table>` : '<p class="note">Aucun auditeur enregistré.</p>'}<button class="btn small" data-act="gxAuditeur" ${canWrite() ? '' : 'disabled'}>+ Auditeur</button></div>`;
+      const i0 = h0.indexOf('<div class="card"><h2>Les trois audits');
+      return i0 > 0 ? h0.slice(0, i0) + dossiers + auditeurs + h0.slice(i0) : h0 + dossiers + auditeurs;
+    };
+    ACT.gxAudOuvrir = (el) => { S.gxAud = el.dataset.id; S.gxAudTab = S.gxAudTab || 'plan'; closeDrawer(); if (S.page !== 'audits') go('audits'); else render(); };
+    ACT.gxAudFermer = () => { S.gxAud = null; render(); };
+    ACT.gxAudTab = (el) => { S.gxAudTab = el.dataset.t; render(); };
+    GX.ouvrirRef.audits = (id) => ACT.gxAudOuvrir({ dataset: { id } });
+    if (ACT.editAud) { const EA0 = ACT.editAud; ACT.editAud = function (el) { EA0.apply(this, arguments); const a = audDe(el.dataset.id); if (a && /interne|blanc/i.test(a.type || '') && S.drawer) { S.drawer = S.drawer.replace('<footer>', `<footer><button class="btn" data-act="gxAudOuvrir" data-id="${e_(a.id)}">Ouvrir le dossier complet</button>`); render(); } }; }
+
+    function dossierHTML(id) {
+      const a = audDe(id), d = dosDe(id), tab = S.gxAudTab || 'plan', peut = canWrite() && S.mode === 'db' && !d.cloture;
+      const T = [['plan', 'Plan et phases'], ['echantillon', 'Échantillon'], ['controle', 'Liste de contrôle'], ['entretiens', 'Entretiens'], ['constats', 'Constats et NC'], ['documents', 'Documents'], ['piste', 'Piste d’audit'], ['rapport', 'Rapport et clôture']];
+      const dt = (idx, v, dis) => `<input class="inp" type="date" id="${idx}" value="${e_(v || '')}" ${dis ? 'disabled' : ''}>`;
+      let corps = '';
+      if (tab === 'plan') {
+        corps = `<div class="form"><label class="wide">Objectifs de l’audit<textarea class="inp" id="gx-au-obj" rows="2" ${peut ? '' : 'disabled'}>${e_(d.objectifs || 'Vérifier la conformité du système interne et des membres à la Norme Rainforest Alliance avant l’audit de l’organisme certificateur.')}</textarea></label>
+          <div class="wide"><b>Périmètre (chapitres)</b><div class="gx-row">${CHAPITRES.map(c => `<label class="chk"><input type="checkbox" class="gx-au-ch" value="${c[0]}" ${(d.perimetre || []).includes(c[0]) ? 'checked' : ''} ${peut ? '' : 'disabled'}> ${c[0]}. ${e_(c[1])}</label>`).join('')}</div></div>
+          <div class="wide"><b>Équipe d’audit</b><div class="gx-row">${AUD().map(x => `<label class="chk"><input type="checkbox" class="gx-au-eq" value="${e_(x.id)}" ${(d.equipe || []).includes(x.id) ? 'checked' : ''} ${peut ? '' : 'disabled'}> ${e_(x.nom)} ${engage(x) ? '' : chip('engagements manquants', 'bad')}</label>`).join('') || '<span class="note">Ajoutez d’abord les auditeurs dans la liste des audits.</span>'}</div></div>
+          <label class="chk wide"><input type="checkbox" id="gx-au-indep" ${d.independance ? 'checked' : ''} ${peut ? '' : 'disabled'}> Aucun membre de l’équipe n’a conçu ou géré le système audité (indépendance)</label></div>
+          <table class="gx-t"><thead><tr><th>Phase</th><th>Date</th></tr></thead><tbody>${PHASES.map(([k, l]) => `<tr><td>${e_(l)}</td><td>${dt('gx-au-ph-' + k, (d.phases || {})[k], !peut)}</td></tr>`).join('')}</tbody></table>
+          <div class="toolbar"><button class="btn primary" data-act="gxAudPlanSave" ${peut ? '' : 'disabled'}>Enregistrer le plan</button></div>`;
+      } else if (tab === 'echantillon') {
+        const E = d.echantillon || []; const nAud = Math.max(1, (d.equipe || []).length);
+        corps = `<p class="note">Règle appliquée (Règles d’audit RA SA-R-GA-5-V1, 2.3) : racine carrée du nombre de petites exploitations, arrondie au-dessus, au moins 3 ; au moins 20 % à risque élevé de déforestation dont la moitié en aire protégée, au moins 10 % à risque moyen ; tous les villages représentés ; 6 petites exploitations au plus par auditeur et par jour. Toutes les exploitations sont traitées ici comme petites.</p>
+          ${d.echantillonInfo ? `<p>${chip(d.echantillonInfo.taille + ' exploitation(s) sur ' + d.echantillonInfo.total, 'info')} ${chip(Math.ceil(E.length / (6 * nAud)) + ' jour(s) de terrain pour ' + nAud + ' auditeur(s)', 'gold')}</p>` : ''}
+          <div class="toolbar"><button class="btn" data-act="gxAudEchantillon" ${peut ? '' : 'disabled'}>${E.length ? 'Recalculer l’échantillon' : 'Calculer l’échantillon selon le risque'}</button></div>
+          ${E.length ? `<table class="gx-t"><thead><tr><th>Membre</th><th>Village</th><th>Motif</th><th>Visité le</th><th>Résultat</th></tr></thead><tbody>${E.map((x, i) => `<tr><td class="code">${e_(x.id)}</td><td>${e_(x.village)}</td><td>${e_(x.motif)}</td><td>${dt('gx-au-v' + i, x.visiteLe, !peut)}</td><td>${selH('gx-au-r' + i, ['', 'Conforme', 'Non-conformité relevée', 'Absent, remplacé'], x.resultat || '', peut ? '' : 'disabled')}</td></tr>`).join('')}</tbody></table><div class="toolbar"><button class="btn primary" data-act="gxAudVisites" ${peut ? '' : 'disabled'}>Enregistrer les visites</button></div>` : ''}`;
+      } else if (tab === 'controle') {
+        const I = itemsPerimetre(d); const C = d.controle || {}; const fait = I.filter(i => C[i.num] && C[i.num].st && C[i.num].st !== 'Non vérifié').length;
+        corps = `<p>${chip(fait + ' / ' + I.length + ' exigences vérifiées', fait === I.length ? 'ok' : 'warn')} ${chip(I.filter(i => (C[i.num] || {}).st === 'NC').length + ' non conforme(s)', 'bad')}</p>
+          <div class="gx-scroll" style="max-height:560px"><table class="gx-t"><thead><tr><th>Exigence</th><th>À vérifier</th><th>Preuve plateforme</th><th>Résultat</th><th>Constat ou preuve vue</th></tr></thead><tbody>${I.map(i => { const c = C[i.num] || {}; const pv = prvDe(i.num); return `<tr><td class="code">${e_(i.num)}<div class="note">${e_(i.type)} · risque ${e_(i.risque_audit || '')}</div></td><td>${e_(i.resume)}<details><summary class="note">Guide</summary><div class="note"><b>Documents :</b> ${(i.preuves_doc || []).map(e_).join(' ; ')}<br><b>Terrain :</b> ${(i.preuves_terrain || []).map(e_).join(' ; ')}<br><b>Entretiens :</b> ${(i.entretiens || []).map(e_).join(' ; ')}${i.piege_terrain ? '<br><b>Piège :</b> ' + e_(i.piege_terrain) : ''}</div></details></td><td>${pv ? chip(e_(pv.statut || '—'), pv.statut === 'Validée GEC-CI' ? 'ok' : 'info') + ((pv.pieces || []).length ? `<div class="note">${pv.pieces.length} document(s)</div>` : '') : '<span class="note">aucune</span>'}</td><td>${selH('gx-au-c-' + i.num.replace(/\W/g, '_'), ['Non vérifié', 'C', 'NC', 'NA'], c.st || 'Non vérifié', peut ? '' : 'disabled')}</td><td><input class="inp" id="gx-au-n-${i.num.replace(/\W/g, '_')}" value="${e_(c.note || '')}" ${peut ? '' : 'disabled'}></td></tr>`; }).join('')}</tbody></table></div>
+          <div class="toolbar"><button class="btn primary" data-act="gxAudControleSave" ${peut ? '' : 'disabled'}>Enregistrer la liste de contrôle</button></div><p class="note">Une exigence « NC » crée un constat à classer dans l’onglet « Constats et NC ».</p>`;
+      } else if (tab === 'entretiens') {
+        const E = d.entretiens || []; const m = d.travailleurs ? GX.audEntretiensMin(+d.travailleurs) : null;
+        corps = `<div class="form"><label>Travailleurs non administratifs (pour le minimum d’entretiens)<input class="inp" type="number" min="0" id="gx-au-trav" value="${e_(d.travailleurs ?? '')}" ${peut ? '' : 'disabled'}></label><span>${m ? `<p>${chip('Minimum : ' + m.total + ' personnes, dont ' + m.individuels + ' en entretien individuel (tableau AR9)', 'info')}</p>` : ''}</span></div>
+          <p>${chip(E.reduce((s, x) => s + (+x.nb || 1), 0) + ' personne(s) entendue(s) en ' + E.length + ' entretien(s)', 'info')} ${chip(E.filter(x => x.mode === 'Individuel').length + ' individuel(s)', '')}</p>
+          ${E.length ? `<table class="gx-t"><thead><tr><th>Date</th><th>Catégorie</th><th>Mode</th><th>Personnes</th><th>Lieu</th><th>Sujet et éléments clés (sans nom)</th><th>Exigence</th></tr></thead><tbody>${E.map(x => `<tr><td>${dfr(x.date)}</td><td>${e_(x.categorie)}</td><td>${e_(x.mode)}</td><td>${e_(x.nb)}</td><td>${e_(x.lieu || '')}</td><td>${e_(x.resume)}</td><td class="code">${e_(x.exigence || '')}</td></tr>`).join('')}</tbody></table>` : ''}
+          <div class="card"><h2>Nouvel entretien</h2><div class="form"><label>Date${dt('gx-au-e-date', todayISO, !peut)}</label><label>Catégorie${selH('gx-au-e-cat', CATS_ENT, CATS_ENT[0], peut ? '' : 'disabled')}</label><label>Mode${selH('gx-au-e-mode', ['Individuel', 'Groupe'], 'Individuel', peut ? '' : 'disabled')}</label>
+          <label>Nombre de personnes<input class="inp" type="number" min="1" max="6" id="gx-au-e-nb" value="1" ${peut ? '' : 'disabled'}></label><label>Lieu<input class="inp" id="gx-au-e-lieu" ${peut ? '' : 'disabled'}></label><label>Exigence liée<input class="inp" id="gx-au-e-exi" placeholder="ex. 5.1.3" ${peut ? '' : 'disabled'}></label>
+          <label class="wide">Sujet et éléments clés, sans nom de la personne<textarea class="inp" id="gx-au-e-res" rows="2" ${peut ? '' : 'disabled'}></textarea></label></div><button class="btn primary" data-act="gxAudEntretien" ${peut ? '' : 'disabled'}>Ajouter l’entretien</button></div>`;
+      } else if (tab === 'constats') {
+        const K = d.constats || [];
+        corps = `${K.length ? `<table class="gx-t"><thead><tr><th>N°</th><th>Type</th><th>Exigence</th><th>Constat</th><th>Preuve</th><th>NC</th></tr></thead><tbody>${K.map((k, i) => `<tr><td class="code">${i + 1}</td><td>${peut && !k.nc ? selH('gx-au-k-t' + i, TYPES_CST, k.type || 'NC mineure') : chip(e_(k.type), /NC/.test(k.type) ? 'bad' : 'info')}</td><td class="code">${e_(k.exigence || '')}</td><td>${e_(k.constat)}</td><td>${e_(k.preuve || '')}</td><td>${k.nc ? `<a data-act="editNC" data-id="${e_(k.nc)}" style="cursor:pointer;text-decoration:underline">${e_(k.nc)}</a>` : /NC/.test(k.type || 'NC mineure') ? `<button class="btn small" data-act="gxAudCreerNC" data-i="${i}" ${peut ? '' : 'disabled'}>Créer la NC</button>` : '—'}</td></tr>`).join('')}</tbody></table>` : '<p class="note">Aucun constat.</p>'}
+          <div class="card"><h2>Nouveau constat</h2><div class="form"><label>Type${selH('gx-au-k-type', TYPES_CST, 'NC mineure', peut ? '' : 'disabled')}</label><label>Exigence<input class="inp" id="gx-au-k-exi" ${peut ? '' : 'disabled'}></label>
+          <label class="wide">Constat (fait observé)<textarea class="inp" id="gx-au-k-cst" rows="2" ${peut ? '' : 'disabled'}></textarea></label><label class="wide">Preuve (document, observation, entretien)<input class="inp" id="gx-au-k-prv" ${peut ? '' : 'disabled'}></label></div><button class="btn primary" data-act="gxAudConstat" ${peut ? '' : 'disabled'}>Ajouter le constat</button></div>`;
+      } else if (tab === 'documents') {
+        corps = `${GX.listeHTML(d.pieces, SORTES_AUD)}<div class="toolbar" style="margin-top:8px">${selSorte('gx-s-aud', SORTES_AUD)}<button class="btn small" data-act="gxAudPiece" ${canWrite() && S.mode === 'db' ? '' : 'disabled'}>Ajouter un fichier</button></div><p class="note">Plan, listes de présence des réunions, photos du terrain, preuves des constats, rapport signé. Un document déposé ne peut plus être modifié ni supprimé.</p>`;
+      } else if (tab === 'piste') {
+        const tr = (d.trace || []).slice().reverse();
+        corps = tr.length ? `<table class="gx-t"><thead><tr><th>Date et heure</th><th>Par</th><th>Action</th></tr></thead><tbody>${tr.map(t => `<tr><td>${new Date(t.le).toLocaleString('fr-FR')}</td><td>${e_(t.par)}</td><td>${e_(t.action)}</td></tr>`).join('')}</tbody></table>` : '<p class="note">La piste d’audit se remplit à chaque enregistrement du dossier.</p>';
+      } else {
+        const m = manquesCloture(a, d);
+        corps = `${d.cloture ? `<p>${chip('Audit clôturé le ' + dfr(d.cloture) + ' par ' + e_(d.cloturePar || ''), 'ok')}</p>` : m.length ? `<p>${chip('Clôture impossible : ' + m.join(' ; '), 'bad')}</p>` : `<p>${chip('Prêt à clôturer', 'ok')}</p>`}
+          <div class="form"><label class="wide">Conclusion de l’audit<textarea class="inp" id="gx-au-conc" rows="3" ${peut ? '' : 'disabled'}>${e_(d.conclusion || a.conclusion || '')}</textarea></label></div>
+          <div class="toolbar"><button class="btn" data-act="gxAudImprimer" data-id="${e_(id)}">Imprimer ou enregistrer le rapport en PDF</button><button class="btn primary" data-act="gxAudCloturer" ${peut && !m.length ? '' : 'disabled'}>Clôturer l’audit</button></div>${rapportAudit(a, d)}`;
+      }
+      return `<section class="phead"><div><div class="eyebrow">Contrôle interne · dossier d’audit · Règles d’audit RA SA-R-GA-5-V1</div><h1>${e_(a.type)} ${e_(a.id)} du ${dfr(a.date)}</h1><p>${e_(a.perimetre || '')}</p></div></section>
+        <div class="toolbar"><button class="btn" data-act="gxAudFermer">← Retour à la liste des audits</button></div>
+        <div class="gx-tabs">${T.map(([k, l]) => `<button type="button" data-act="gxAudTab" data-t="${k}" class="${tab === k ? 'on' : ''}">${l}</button>`).join('')}</div><div class="card">${corps}</div>`;
+    }
+    function manquesCloture(a, d) {
+      const m = []; const I = itemsPerimetre(d); const C = d.controle || {};
+      const eq = AUD().filter(x => (d.equipe || []).includes(x.id));
+      if (!eq.length) m.push('équipe d’audit à désigner');
+      if (eq.some(x => !engage(x))) m.push('engagements des auditeurs à signer');
+      if (!d.independance) m.push('indépendance de l’équipe à confirmer');
+      const nv = I.filter(i => !(C[i.num] && C[i.num].st && C[i.num].st !== 'Non vérifié')).length; if (nv) m.push(nv + ' exigence(s) non vérifiée(s)');
+      const ev = (d.echantillon || []).filter(x => !x.visiteLe).length; if (!(d.echantillon || []).length) m.push('échantillon à calculer'); else if (ev) m.push(ev + ' visite(s) à faire');
+      if (!(d.phases || {}).cloture) m.push('réunion de clôture à dater');
+      const sansNC = (d.constats || []).filter(k => /NC/.test(k.type) && !k.nc).length; if (sansNC) m.push(sansNC + ' NC à créer');
+      return m;
+    }
+    function rapportAudit(a, d) {
+      const I = itemsPerimetre(d); const C = d.controle || {}; const K = d.constats || []; const eq = AUD().filter(x => (d.equipe || []).includes(x.id));
+      const parCh = CHAPITRES.filter(c => (d.perimetre || []).includes(c[0])).map(c => { const L = I.filter(i => i.num[0] === c[0]); return [c, L.filter(i => (C[i.num] || {}).st === 'C').length, L.filter(i => (C[i.num] || {}).st === 'NC').length, L.length]; });
+      return `<div class="gx-pv" id="gx-au-rapport"><div class="gx-pv-h"><div><b>${e_(S.cfg.structure || '')}</b><br><span>${e_(S.cfg.code || '')}</span></div><div style="text-align:right"><b>${e_(a.id)}</b><br><span>PR-AUD-RA-01</span></div></div>
+        <h2>Rapport d’${e_(String(a.type).toLowerCase())}</h2>
+        <p><b>Objectifs :</b> ${e_(d.objectifs || '')}<br><b>Équipe :</b> ${eq.map(x => e_(x.nom)).join(', ') || '—'}<br><b>Phases :</b> ${PHASES.map(([k, l]) => (d.phases || {})[k] ? e_(l) + ' le ' + dfr(d.phases[k]) : '').filter(Boolean).join(' ; ') || '—'}</p>
+        <h3>Résultats par chapitre</h3><table class="gx-t"><thead><tr><th>Chapitre</th><th>Exigences</th><th>Conformes</th><th>Non conformes</th></tr></thead><tbody>${parCh.map(([c, ok, nc, n]) => `<tr><td>${c[0]}. ${e_(c[1])}</td><td>${n}</td><td>${ok}</td><td>${nc}</td></tr>`).join('')}</tbody></table>
+        <h3>Échantillon</h3><p>${(d.echantillon || []).length} exploitation(s) : ${(d.echantillon || []).map(x => e_(x.id) + ' (' + e_(x.motif) + ')').join(', ') || '—'}</p>
+        <h3>Entretiens</h3><p>${(d.entretiens || []).length} entretien(s), ${(d.entretiens || []).reduce((s, x) => s + (+x.nb || 1), 0)} personne(s) entendue(s).</p>
+        <h3>Constats</h3><table class="gx-t"><thead><tr><th>Type</th><th>Exigence</th><th>Constat</th><th>NC</th></tr></thead><tbody>${K.map(k => `<tr><td>${e_(k.type)}</td><td>${e_(k.exigence || '')}</td><td>${e_(k.constat)}</td><td>${e_(k.nc || '—')}</td></tr>`).join('') || '<tr><td colspan="4">Aucun constat.</td></tr>'}</tbody></table>
+        <h3>Conclusion</h3><p>${e_(d.conclusion || '—')}</p>
+        <div class="gx-pv-sig"><div>L’auditeur responsable<br><br><br>${e_(eq[0] ? eq[0].nom : '')}</div><div>Le responsable du système interne<br><br><br>${e_(S.cfg.rsi || '')}</div><div>Le président du conseil d’administration<br><br><br></div></div>
+        <p class="gx-muted">Rapport établi par GEC-CI Pro le ${new Date().toLocaleDateString('fr-FR')} à partir du dossier d’audit et de sa piste d’audit (${(d.trace || []).length} action(s) enregistrée(s)).</p></div>`;
+    }
+    GX.audManques = manquesCloture; GX.audRapport = (id) => rapportAudit(audDe(id), dosDe(id));
+
+    const enreg = async (fn, msgOk) => { try { const d = await fn(); if (msgOk) msg(msgOk); render(); return d; } catch (x) { msg('Enregistrement refusé : ' + x.message, true); } };
+    ACT.gxAudPlanSave = () => enreg(() => { const d = dosDe(S.gxAud); const ph = {}; PHASES.forEach(([k]) => { const v = val('gx-au-ph-' + k); if (v) ph[k] = v; });
+      const per = [...document.querySelectorAll('.gx-au-ch:checked')].map(x => x.value); if (!per.length) throw new Error('choisissez au moins un chapitre');
+      return ecrireDos({ ...d, objectifs: val('gx-au-obj'), perimetre: per, equipe: [...document.querySelectorAll('.gx-au-eq:checked')].map(x => x.value), independance: chk('gx-au-indep'), phases: ph }, 'Plan enregistré (périmètre ' + per.join(', ') + ')'); }, 'Plan d’audit enregistré.');
+    ACT.gxAudEchantillon = () => enreg(() => { const d = dosDe(S.gxAud); const r = calculerEchantillon(); return ecrireDos({ ...d, echantillon: r.liste, echantillonInfo: { taille: r.taille, total: r.total, hauts: r.hauts, moyens: r.moyens, le: todayISO } }, `Échantillon calculé : ${r.liste.length} exploitation(s) sur ${r.total}`); }, 'Échantillon calculé.');
+    ACT.gxAudVisites = () => enreg(() => { const d = dosDe(S.gxAud); const E = (d.echantillon || []).map((x, i) => ({ ...x, visiteLe: val('gx-au-v' + i), resultat: val('gx-au-r' + i) })); return ecrireDos({ ...d, echantillon: E }, E.filter(x => x.visiteLe).length + ' visite(s) enregistrée(s)'); }, 'Visites enregistrées.');
+    ACT.gxAudControleSave = () => enreg(() => {
+      const d = dosDe(S.gxAud); const C = { ...(d.controle || {}) }; const K = (d.constats || []).slice(); let nv = 0;
+      itemsPerimetre(d).forEach(i => { const k = i.num.replace(/\W/g, '_'); const el = document.getElementById('gx-au-c-' + k); if (!el) return; const st = el.value, note = val('gx-au-n-' + k);
+        C[i.num] = { st, note, par: GX.email || '', le: todayISO };
+        if (st === 'NC' && !K.some(x => x.exigence === i.num)) { K.push({ type: 'NC mineure', exigence: i.num, constat: note || (i.resume + ' : non respecté'), preuve: '' }); nv++; } });
+      return ecrireDos({ ...d, controle: C, constats: K }, 'Liste de contrôle enregistrée' + (nv ? ', ' + nv + ' constat(s) créé(s)' : ''));
+    }, 'Liste de contrôle enregistrée.');
+    ACT.gxAudEntretien = () => enreg(() => { const d = dosDe(S.gxAud); const res = val('gx-au-e-res'); if (!res) throw new Error('écrivez le sujet et les éléments clés');
+      const nb = Math.max(1, Math.min(6, +val('gx-au-e-nb') || 1)); const mode = val('gx-au-e-mode');
+      if (mode === 'Individuel' && nb > 1) throw new Error('un entretien individuel concerne une seule personne');
+      const tr = val('gx-au-trav');
+      return ecrireDos({ ...d, travailleurs: tr === '' ? d.travailleurs : +tr, entretiens: [...(d.entretiens || []), { date: val('gx-au-e-date') || todayISO, categorie: val('gx-au-e-cat'), mode, nb, lieu: val('gx-au-e-lieu'), exigence: val('gx-au-e-exi'), resume: res, par: GX.email || '' }] }, 'Entretien ajouté (' + val('gx-au-e-cat') + ', ' + mode.toLowerCase() + ')'); }, 'Entretien ajouté.');
+    ACT.gxAudConstat = () => enreg(() => { const d = dosDe(S.gxAud); const c = val('gx-au-k-cst'); if (!c) throw new Error('décrivez le constat');
+      return ecrireDos({ ...d, constats: [...(d.constats || []), { type: val('gx-au-k-type'), exigence: val('gx-au-k-exi'), constat: c, preuve: val('gx-au-k-prv') }] }, 'Constat ajouté : ' + val('gx-au-k-type')); }, 'Constat ajouté.');
+    ACT.gxAudCreerNC = (el) => enreg(async () => {
+      const a = audDe(S.gxAud), d = dosDe(S.gxAud); const i = +el.dataset.i; const K = (d.constats || []).slice(); const k = { ...K[i] };
+      const sel = document.getElementById('gx-au-k-t' + i); if (sel) k.type = sel.value; if (!/NC/.test(k.type)) { K[i] = k; return ecrireDos({ ...d, constats: K }, 'Constat reclassé : ' + k.type); }
+      const g = k.type === 'NC majeure' ? 'Majeure' : 'Mineure'; const date = todayISO;
+      const nc = { id: nextId(S.data.nc || [], `NC-${yearOf(date)}-`, 4), date, producteur: '', source: /blanc/i.test(a.type) ? 'Audit blanc' : 'Audit interne', audit: a.id, exigence: k.exigence ? 'RA ' + k.exigence : '', constat: k.constat, gravite: g, echeance: addDays(date, ncDelay(g)), action: '', responsable: 'Responsable du système', statut: 'Ouvert', inspecteur: (AUD().find(x => (d.equipe || []).includes(x.id)) || {}).nom || GX.email };
+      await GX.ecrireDoc('nc', nc); k.nc = nc.id; K[i] = k;
+      return ecrireDos({ ...d, constats: K }, `NC ${nc.id} créée (${g.toLowerCase()}) pour l’exigence ${k.exigence || '—'}`);
+    }, 'Non-conformité créée.');
+    ACT.gxAudPiece = async () => { const d = dosDe(S.gxAud); const sorte = (document.getElementById('gx-s-aud') || {}).value || 'autre'; const r = await ajouterPieces('audit_dossier', d, sorte); if (r) { try { await ecrireDos(r, 'Document ajouté : ' + (SORTES_AUD[sorte] || sorte)); } catch (x) { } render(); } };
+    ACT.gxAudImprimer = (el) => { const w = window.open('', '_blank'); if (!w) return msg('Autorisez l’ouverture de fenêtres pour imprimer.', true); w.document.write(`<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>Rapport ${e_(el.dataset.id)}</title><style>body{font-family:Arial,sans-serif;color:#0A1628;margin:24px}.gx-t{width:100%;border-collapse:collapse;font-size:12px}.gx-t th,.gx-t td{border:1px solid #ccd3dc;padding:5px;text-align:left}.gx-pv-h{display:flex;justify-content:space-between;border-bottom:2px solid #D9B23A;padding-bottom:8px}.gx-pv h2{text-align:center}.gx-pv-sig{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-top:22px;text-align:center}.gx-muted{color:#5b6b7f;font-size:12px}</style></head><body>${GX.audRapport(el.dataset.id)}</body></html>`); w.document.close(); setTimeout(() => { try { w.focus(); w.print(); } catch (x) { } }, 300); };
+    ACT.gxAudCloturer = () => enreg(async () => {
+      const a = audDe(S.gxAud), d = dosDe(S.gxAud); const conc = val('gx-au-conc'); const m = manquesCloture(a, d); if (m.length) throw new Error(m.join(' ; ')); if (!conc) throw new Error('écrivez la conclusion');
+      const K = d.constats || []; const eq = AUD().filter(x => (d.equipe || []).includes(x.id));
+      const o = await ecrireDos({ ...d, conclusion: conc, cloture: todayISO, cloturePar: GX.email || '' }, 'Audit clôturé');
+      try { await put('audits', { ...a, auditeur: eq.map(x => x.nom).join(', ') || a.auditeur, perimetre: 'Chapitres ' + (d.perimetre || []).join(', '), nbNCmaj: K.filter(k => k.type === 'NC majeure').length, nbNCmin: K.filter(k => k.type === 'NC mineure').length, conclusion: conc }); } catch (x) { }
+      if (GX.role !== 'admin') GX.notifier({ type: 'audit', titre: `${a.type} ${a.id} clôturé`, detail: `${K.filter(k => /NC/.test(k.type)).length} non-conformité(s), ${K.filter(k => !/NC/.test(k.type)).length} observation(s).`, page: 'audits', ref: a.id });
+      return o;
+    }, 'Audit clôturé.');
+
+    // registre des auditeurs
+    ACT.gxAuditeur = (el) => {
+      const a = el && el.dataset && el.dataset.id ? AUD().find(x => x.id === el.dataset.id) : null; const x = a || {};
+      S.editing = { gxAuditeur: a ? a.id : null };
+      const dt = (idx, v) => `<input class="inp" type="date" id="${idx}" value="${e_(v || '')}">`;
+      drawer(a ? 'Auditeur ' + a.nom : 'Nouvel auditeur', `<div class="form"><label class="wide">Nom et prénoms<input class="inp" id="gx-ad-nom" value="${e_(x.nom || '')}"></label>
+        <label>Organisation${selH('gx-ad-org', ['', 'Interne (coopérative)', 'GEC-CI', 'Externe'], x.organisation || '')}</label><label>Qualification<input class="inp" id="gx-ad-qual" value="${e_(x.qualification || '')}" placeholder="ex. formation RA 2020, auditeur interne"></label>
+        <label>Accord de confidentialité signé le${dt('gx-ad-conf', x.confidentialiteLe)}</label><label>Engagement d’impartialité signé le${dt('gx-ad-imp', x.impartialiteLe)}</label>
+        <label>Déclaration de conflits d’intérêts le${dt('gx-ad-conf2', x.conflitsLe)}</label><label class="wide">Conflits déclarés (famille, village, commerce de cacao…)<input class="inp" id="gx-ad-liens" value="${e_(x.liens || '')}"></label></div>
+        ${a ? `<div class="card"><h2>Documents signés</h2>${GX.listeHTML(a.pieces, SORTES_AUDITEUR)}<div class="toolbar" style="margin-top:8px">${selSorte('gx-s-ad', SORTES_AUDITEUR)}<button class="btn small" data-act="gxAuditeurPiece" ${canWrite() && S.mode === 'db' ? '' : 'disabled'}>Ajouter un fichier</button></div></div>` : '<p class="note">Les engagements signés se déposent après le premier enregistrement.</p>'}`, 'gxAuditeurSave');
+    };
+    ACT.gxAuditeurSave = async () => {
+      const id0 = S.editing && S.editing.gxAuditeur; const a = id0 ? AUD().find(x => x.id === id0) : null; if (!val('gx-ad-nom')) return toast('Indiquez le nom de l’auditeur.', true);
+      const o = { ...(a || {}), id: a ? a.id : nextId(AUD(), 'AUDR-', 3), nom: val('gx-ad-nom'), organisation: val('gx-ad-org'), qualification: val('gx-ad-qual'), confidentialiteLe: val('gx-ad-conf'), impartialiteLe: val('gx-ad-imp'), conflitsLe: val('gx-ad-conf2'), liens: val('gx-ad-liens'), maj: todayISO };
+      try { await GX.ecrireDoc('auditeurs', o); msg('Auditeur ' + o.nom + ' enregistré.'); closeDrawer(); } catch (x) { msg('Enregistrement refusé : ' + x.message, true); }
+    };
+    ACT.gxAuditeurPiece = async () => { const id0 = S.editing && S.editing.gxAuditeur; const a = AUD().find(x => x.id === id0); if (!a) return; const sorte = (document.getElementById('gx-s-ad') || {}).value || 'autre'; const r = await ajouterPieces('auditeurs', a, sorte); if (r) ACT.gxAuditeur({ dataset: { id: a.id } }); };
+  }
+
 })();
