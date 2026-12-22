@@ -872,4 +872,164 @@
         return `<td>${chip(e_(st), PST_CLS[st] || '')}${tampon(r) ? '<div>' + tampon(r) + '</div>' : ''}${(r.pieces || []).length ? `<div class="note">${r.pieces.length} document(s)</div>` : ''}</td>`; });
     };
   }
+  /* =================================================================
+     Lot 4 · formations : liste de présence et photo obligatoires,
+     procès-verbal (PV) généré automatiquement pour chaque session
+     ================================================================= */
+  if (PAGES.formation && ACT.saveForm && typeof REF !== 'undefined' && REF.themes) {
+    const SORTES_FOR = { presence: 'Liste de présence signée', photo: 'Photo de la formation', pv: 'PV signé', support: 'Support de formation', test: 'Fiches de test', autre: 'Autre document' };
+    const forDe = (id) => (S.data.formations || []).find(f => f.id === id);
+    const aPiece = (f, s) => (f.pieces || []).some(p => p.sorte === s);
+    const complet = (f) => f.demo ? !!f.photos : aPiece(f, 'presence') && aPiece(f, 'photo');
+    const manque = (f) => [aPiece(f, 'presence') ? '' : 'la liste de présence signée', aPiece(f, 'photo') ? '' : 'la photo de la formation'].filter(Boolean);
+    const enAttente = () => S.mode === 'db' ? (S.data.formations || []).filter(f => !f.demo && !complet(f)).sort((a, b) => String(a.date).localeCompare(String(b.date))) : [];
+    const theme = (n) => REF.themes.find(m => m.n === +n) || { n, titre: '', public: '', duree: '' };
+    const PP = () => by(S.data.producteurs || [], 'id');
+    const participantsDe = (f) => (f.participants || []).map(id => PP()[id]).filter(Boolean);
+    const inspDe = (f) => String(f.inspecteurs || '').split(',').map(s => s.trim()).filter(Boolean);
+    const nbPresents = (f) => (f.participants || []).length || inspDe(f).length;
+    GX.forComplet = complet;
+
+    function pvHTML(f) {
+      const t = theme(f.theme); const ps = participantsDe(f); const ins = inspDe(f);
+      const fem = ps.filter(p => p.sexe === 'F').length; const hom = ps.length - fem;
+      const prog = f.testAvant != null && f.testApres != null ? (f.testApres - f.testAvant) : null;
+      const pieces = (f.pieces || []).filter(p => p.sorte !== 'pv');
+      const lignes = ps.length ? ps.map((p, i) => `<tr><td>${i + 1}</td><td>${e_(p.id)}</td><td>${e_(p.nom)} ${e_(p.prenoms)}</td><td>${e_(p.village || '')}</td><td>${e_(p.sexe || '')}</td><td></td></tr>`).join('')
+        : ins.map((n, i) => `<tr><td>${i + 1}</td><td>Inspecteur</td><td>${e_(n)}</td><td></td><td></td><td></td></tr>`).join('');
+      return `<div class="gx-pv"><div class="gx-pv-h"><div><b>${e_(S.cfg.structure || '')}</b><br><span>${e_(S.cfg.code || '')}</span></div><div style="text-align:right"><b>PV-${e_(f.id)}</b><br><span>PLAN-FOR-RA-01 · Manuel 4.9</span></div></div>
+        <h2>Procès-verbal de session de formation</h2>
+        <table class="gx-t"><tbody>
+        <tr><th>Thème</th><td>${e_(t.n)}. ${e_(t.titre)}</td></tr>
+        <tr><th>Public visé</th><td>${e_(t.public)}</td></tr>
+        <tr><th>Date</th><td>${dfr(f.date)}</td></tr><tr><th>Lieu</th><td>${e_(f.lieu || '—')}</td></tr>
+        <tr><th>Durée prévue</th><td>${e_(t.duree || '—')}</td></tr><tr><th>Formateur</th><td>${e_(f.formateur || '—')}</td></tr>
+        <tr><th>Participants</th><td>${ps.length ? `${ps.length} membre(s) : ${hom} homme(s), ${fem} femme(s)` : ins.length + ' inspecteur(s)'}</td></tr>
+        <tr><th>Évaluation</th><td>${f.testAvant != null ? `Test avant : ${f.testAvant} % · Test après : ${f.testApres ?? '—'} %${prog != null ? ` · Progression : ${prog >= 0 ? '+' : ''}${prog} points` : ''}` : 'Test non renseigné'}</td></tr>
+        <tr><th>Preuves jointes</th><td>${pieces.length ? pieces.map(p => e_(SORTES_FOR[p.sorte] || p.sorte) + ' : ' + e_(p.nom)).join('<br>') : 'Aucune'}</td></tr>
+        <tr><th>Dossier</th><td>${complet(f) ? 'Complet (liste de présence et photo déposées)' : 'Incomplet : il manque ' + manque(f).join(' et ')}</td></tr>
+        </tbody></table>
+        <h3>Liste des présents</h3>
+        <table class="gx-t"><thead><tr><th>N°</th><th>Code</th><th>Nom et prénoms</th><th>Village</th><th>Sexe</th><th>Émargement</th></tr></thead><tbody>${lignes || '<tr><td colspan="6">Aucun participant enregistré.</td></tr>'}</tbody></table>
+        <h3>Observations et difficultés</h3><p>${e_(f.observations || '—').replace(/\n/g, '<br>')}</p>
+        <h3>Recommandations et suites à donner</h3><p>${e_(f.recommandations || '—').replace(/\n/g, '<br>')}</p>
+        <div class="gx-pv-sig"><div>Le formateur<br><br><br>${e_(f.formateur || '')}</div><div>Le responsable du SGI<br><br><br>${e_(S.cfg.rsi || '')}</div><div>Le président du conseil d’administration<br><br><br></div></div>
+        <p class="gx-muted">PV établi automatiquement par GEC-CI Pro le ${new Date().toLocaleDateString('fr-FR')} à partir de la session ${e_(f.id)}. Il fait foi une fois imprimé, signé et redéposé dans le dossier de la session.</p></div>`;
+    }
+    GX.pvHTML = pvHTML;
+    const stPV = document.createElement('style');
+    stPV.textContent = `.gx-pv{background:var(--surface,#fff);color:inherit;border:1px solid var(--line,#d7dde6);border-radius:12px;padding:18px}.gx-pv h2{text-align:center;margin:14px 0;font-size:18px;text-transform:uppercase;letter-spacing:.03em}.gx-pv h3{font-size:15px;margin:16px 0 6px}
+.gx-pv-h{display:flex;justify-content:space-between;gap:12px;border-bottom:2px solid #D9B23A;padding-bottom:8px;font-size:13px}.gx-pv-sig{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-top:22px;font-size:13px;text-align:center}.gx-pv-sig div{border-top:1px solid var(--line,#d7dde6);padding-top:6px}
+.gx-tabs{display:flex;gap:6px;margin:6px 0 12px}.gx-tabs button{font:inherit;font-size:14px;padding:8px 14px;border-radius:9px;border:1px solid var(--line,#d7dde6);background:var(--surface,#fff);color:inherit;cursor:pointer}.gx-tabs button.on{background:#0A1628;color:#fff;border-color:#0A1628}
+.gx-alerte{border-left:4px solid #B42318;background:var(--surface2,#fdf2f1);padding:10px 12px;border-radius:8px;margin:10px 0;font-size:14px}`;
+    document.head.appendChild(stPV);
+    ACT.gxForImprimer = (el) => {
+      const f = forDe(el.dataset.id); if (!f) return;
+      const w = window.open('', '_blank'); if (!w) return msg('Autorisez l’ouverture de fenêtres pour imprimer le PV.', true);
+      w.document.write(`<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>PV-${e_(f.id)}</title><style>body{font-family:Arial,sans-serif;color:#0A1628;margin:24px}${stPV.textContent}.gx-t{width:100%;border-collapse:collapse;font-size:13px}.gx-t th,.gx-t td{text-align:left;padding:6px;border:1px solid #ccd3dc}.gx-muted{color:#5b6b7f;font-size:12px}</style></head><body>${pvHTML(f)}</body></html>`);
+      w.document.close(); setTimeout(() => { try { w.focus(); w.print(); } catch (x) { } }, 300);
+    };
+
+    // page : onglets Sessions / Procès-verbaux, lignes cliquables, statut du dossier calculé sur les pièces
+    const PF0 = PAGES.formation;
+    PAGES.formation = function (d) {
+      let h = String(PF0.apply(this, arguments)); if (/Module réservé/.test(h)) return h;
+      h = h.replace(/<tr><td class="code">([^<]+)<\/td>([\s\S]*?)<span class="chip (?:ok|warn)">(?:Dossier complet|Preuve à compléter)<\/span><\/td><\/tr>/g, (m, id, mid) => {
+        const f = forDe(id); if (!f) return m;
+        const etat = complet(f) ? chip('Dossier complet', 'ok') : chip(f.demo ? 'Preuve à compléter' : 'Il manque ' + manque(f).join(' et '), f.demo ? 'warn' : 'bad');
+        return `<tr class="clk" tabindex="0" data-act="gxForOuvrir" data-id="${e_(id)}"><td class="code">${id}</td>${mid}${etat}${(f.pieces || []).length ? `<div class="note">${f.pieces.length} document(s)</div>` : ''}</td></tr>`; });
+      const att = enAttente(); const onglet = S.gxForTab || 'sessions';
+      const tabs = `<div class="gx-tabs"><button type="button" data-act="gxForTab" data-t="sessions" class="${onglet === 'sessions' ? 'on' : ''}">Sessions</button><button type="button" data-act="gxForTab" data-t="pv" class="${onglet === 'pv' ? 'on' : ''}">Procès-verbaux (PV)</button></div>`;
+      const alerte = att.length ? `<div class="gx-alerte"><b>${att.length} session(s) attendent leurs preuves.</b> Une nouvelle session ne peut être enregistrée qu’après le dépôt de la liste de présence signée et de la photo de la session précédente. ${att.map(f => `<a class="link" data-act="gxForOuvrir" data-id="${e_(f.id)}" style="cursor:pointer;text-decoration:underline">${e_(f.id)}</a>`).join(', ')}</div>` : '';
+      const i0 = h.indexOf('<div class="toolbar"><h2 style="margin:0;font-size:17px">Sessions</h2>');
+      if (onglet === 'pv') {
+        const liste = (S.data.formations || []).slice().sort((a, b) => String(b.date).localeCompare(String(a.date)));
+        const sel = forDe(S.gxForPv) || liste[0];
+        const corps = liste.length ? `<div class="toolbar"><label>Session <select class="inp" data-gx-pv-sel>${liste.map(f => `<option value="${e_(f.id)}" ${sel && f.id === sel.id ? 'selected' : ''}>${e_(f.id)} · ${dfr(f.date)} · thème ${e_(f.theme)}</option>`).join('')}</select></label><span class="sp"></span><button class="btn" data-act="gxForOuvrir" data-id="${e_(sel.id)}">Ouvrir le dossier</button><button class="btn primary" data-act="gxForImprimer" data-id="${e_(sel.id)}">Imprimer ou enregistrer en PDF</button></div>${pvHTML(sel)}` : '<p class="note">Aucune session enregistrée : le PV se crée tout seul dès qu’une session est enregistrée.</p>';
+        return (i0 > 0 ? h.slice(0, i0) : h) + tabs + `<div class="card"><h2>Procès-verbaux générés automatiquement <span class="sub">un PV par session, à imprimer, faire signer et redéposer dans le dossier</span></h2>${corps}</div>`;
+      }
+      return i0 > 0 ? h.slice(0, i0) + tabs + alerte + h.slice(i0) : tabs + alerte + h;
+    };
+    ACT.gxForTab = (el) => { S.gxForTab = el.dataset.t; render(); };
+    document.addEventListener('change', (ev) => { const s = ev.target.closest && ev.target.closest('[data-gx-pv-sel]'); if (s) { S.gxForPv = s.value; render(); } });
+
+    // le formulaire de création ne demande plus de cocher « photos archivées » : on dépose les vraies pièces juste après
+    if (typeof formForm === 'function') {
+      const FF0 = formForm;
+      formForm = function () { return FF0().replace(/<label class="chk wide"><input type="checkbox" id="f-ph"> Photos datées et liste signée archivées<\/label>/, '<p class="note wide">Après l’enregistrement, le dossier de la session s’ouvre : déposez la liste de présence signée et la photo de la formation. Sans elles, aucune autre session ne pourra être enregistrée.</p>'); };
+    }
+    const bloque = () => { const a = enAttente(); if (!a.length) return false; msg(`Déposez d’abord la liste de présence signée et la photo de la session ${a[0].id}.`, true); ACT.gxForOuvrir({ dataset: { id: a[0].id } }); return true; };
+    const NF0 = ACT.newForm;
+    ACT.newForm = function () { if (bloque()) return; return NF0.apply(this, arguments); };
+    const SF0 = ACT.saveForm;
+    ACT.saveForm = async function () {
+      if (bloque()) return;
+      const avant = new Set((S.data.formations || []).map(f => f.id));
+      await SF0.apply(this, arguments);
+      const nv = (S.data.formations || []).find(f => !avant.has(f.id));
+      if (nv && S.mode === 'db') { ACT.gxForOuvrir({ dataset: { id: nv.id } }); }
+    };
+
+    // dossier d'une session
+    ACT.gxForOuvrir = (el) => {
+      const f = forDe(el.dataset.id); if (!f) return;
+      const t = theme(f.theme); const peut = canWrite() && S.mode === 'db';
+      const coche = (ok, txt) => `<div>${ok ? '<span class="gx-ok">✓</span>' : '<span class="gx-bad">✗</span>'} ${txt}</div>`;
+      S.editing = { gxFor: f.id };
+      drawer('Session ' + f.id + ' · dossier de formation', `<p><b>${e_(t.n)}. ${e_(t.titre)}</b><br><span class="note">${dfr(f.date)} · ${e_(f.lieu || 'lieu non indiqué')} · formateur : ${e_(f.formateur || 'non indiqué')} · ${nbPresents(f)} présent(s)</span></p>
+        <div class="card"><h2>Preuves obligatoires</h2>${coche(aPiece(f, 'presence'), 'Liste de présence signée (scan ou photo lisible)')}${coche(aPiece(f, 'photo'), 'Photo de la formation (groupe au travail, date visible si possible)')}
+        ${f.demo ? '<p class="note">Session d’exemple : les pièces jointes demandent une session réelle enregistrée dans la base.</p>' : ''}
+        ${GX.listeHTML(f.pieces, SORTES_FOR)}
+        <div class="toolbar" style="margin-top:8px">${selSorte('gx-s-for', SORTES_FOR)}<button class="btn small" data-act="gxForPiece" ${peut && !f.demo ? '' : 'disabled'}>Ajouter un fichier</button><button class="btn small" data-act="gxForListe" ${peut && !f.demo ? '' : 'disabled'}>Cocher les présents depuis un fichier Excel</button></div>
+        <p class="note">Un document déposé ne peut plus être modifié ni supprimé. Le fichier Excel ne remplace pas la liste signée : il sert seulement à cocher les présents à partir de leur code membre ou de leur nom.</p></div>
+        <div class="card"><h2>Pour le PV</h2><div class="form"><label class="wide">Observations et difficultés<textarea class="inp" id="gx-f-obs" rows="3">${e_(f.observations || '')}</textarea></label><label class="wide">Recommandations et suites à donner<textarea class="inp" id="gx-f-rec" rows="3">${e_(f.recommandations || '')}</textarea></label></div></div>`,
+        'gxForSave', `<button class="btn" data-act="gxForVoirPv" data-id="${e_(f.id)}">Voir le PV</button>`);
+    };
+    GX.ouvrirRef.formation = (id) => ACT.gxForOuvrir({ dataset: { id } });
+    ACT.gxForVoirPv = (el) => { S.gxForTab = 'pv'; S.gxForPv = el.dataset.id; closeDrawer(); if (S.page !== 'formation') go('formation'); else render(); };
+    async function majFor(f, texte) {
+      try { await GX.ecrireDoc('formations', f); if (texte) msg(texte); return true; } catch (x) { msg('Enregistrement refusé : ' + x.message, true); return false; }
+    }
+    ACT.gxForSave = async () => {
+      const id = S.editing && S.editing.gxFor; const f = forDe(id); if (!f) return closeDrawer();
+      const o = { ...f, observations: val('gx-f-obs'), recommandations: val('gx-f-rec'), maj: todayISO };
+      if (await majFor(o, 'Session ' + f.id + ' enregistrée.')) closeDrawer();
+    };
+    ACT.gxForPiece = async () => {
+      const id = S.editing && S.editing.gxFor; const f = forDe(id); if (!f) return;
+      const sorte = (document.getElementById('gx-s-for') || {}).value || 'autre';
+      const acc = sorte === 'photo' ? '.jpg,.jpeg,.png,.webp' : '.pdf,.jpg,.jpeg,.png,.webp,.doc,.docx,.xls,.xlsx';
+      const fs = await GX.choisir(acc, true); if (!fs.length) return;
+      const pieces = (f.pieces || []).slice(); let ok = 0;
+      for (const fi of fs) {
+        if (sorte === 'photo' && !/^image\//.test(fi.type || '') && !/\.(jpe?g|png|webp)$/i.test(fi.name)) { msg(`« ${fi.name} » n’est pas une photo.`, true); continue; }
+        try { const m = await GX.envoyer('formations', f.id, fi); pieces.push({ ...m, sorte }); ok++; } catch (x) { msg(x.message || String(x), true); }
+      }
+      if (!ok) return;
+      const etaitComplet = complet(f);
+      const o = { ...f, pieces, maj: todayISO }; o.photos = complet(o); if (o.photos && !o.complet_le) o.complet_le = new Date().toISOString();
+      if (!(await majFor(o, ok + ' document(s) ajouté(s) à la session ' + f.id + '.'))) return;
+      if (o.photos && !etaitComplet && GX.role !== 'admin') GX.notifier({ type: 'formation', titre: `Formation ${f.id} : dossier complet`, detail: `${theme(f.theme).n}. ${theme(f.theme).titre} · ${dfr(f.date)} · ${nbPresents(f)} présent(s). Liste de présence et photo déposées.`, page: 'formation', ref: f.id });
+      ACT.gxForOuvrir({ dataset: { id: f.id } });
+    };
+    ACT.gxForListe = async () => {
+      const id = S.editing && S.editing.gxFor; const f = forDe(id); if (!f) return;
+      const fs = await GX.choisir('.xlsx,.csv', false); if (!fs.length) return;
+      let feuilles; try { feuilles = await GX.lireFichier(fs[0]); } catch (x) { return msg(x.message || String(x), true); }
+      const norm = (s) => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+      const parCode = {}, parNom = {};
+      (S.data.producteurs || []).forEach(p => { parCode[norm(p.id)] = p.id; if (p.code) parCode[norm(p.code)] = p.id; parNom[norm(p.nom + ' ' + p.prenoms)] = p.id; parNom[norm(p.prenoms + ' ' + p.nom)] = p.id; });
+      const trouves = new Set(f.participants || []); let lignes = 0, nouveaux = 0;
+      for (const fe of feuilles) for (const l of fe.lignes) {
+        let id = null; const cells = l.map(norm).filter(Boolean); if (!cells.length) continue;
+        for (const c of cells) if (parCode[c]) { id = parCode[c]; break; }
+        if (!id) for (let i = 0; i < cells.length && !id; i++) id = parNom[cells[i]] || (cells[i + 1] ? parNom[cells[i] + ' ' + cells[i + 1]] : null) || null;
+        if (id) { lignes++; if (!trouves.has(id)) { trouves.add(id); nouveaux++; } }
+      }
+      if (!lignes) return msg('Aucun membre reconnu dans ce fichier : il faut une colonne avec le code membre ou le nom et les prénoms.', true);
+      const o = { ...f, participants: [...trouves], maj: todayISO };
+      if (await majFor(o, `${lignes} membre(s) reconnu(s), ${nouveaux} ajouté(s) à la liste des présents.`)) ACT.gxForOuvrir({ dataset: { id: f.id } });
+    };
+  }
+
 })();

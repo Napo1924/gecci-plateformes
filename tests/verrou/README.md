@@ -16,3 +16,7 @@ fakesupa.js remplace le client Supabase : chaque requête est exécutée dans la
 ## Lot 3 — preuves par exigence et validation « Conforme »
 
 `node test_lot3.js` (base `t` avec la migration 20261222200000) : un éditeur ne peut ni valider une preuve ni écrire la mention « Conforme » (refus de la base), il dépose les documents sous l’exigence, le contrôle automatique signale les éléments manquants, la soumission suit l’ordre des exigences du chapitre, l’administrateur reçoit la notification, ouvre le dossier, voit le document et confirme « Conforme » ; une preuve validée ne se modifie plus. 28 contrôles.
+
+## Lot 4 — formations : preuves obligatoires et PV automatique
+
+`node test_lot4.js` : création d’une session puis ouverture immédiate de son dossier, blocage d’une nouvelle session tant que la liste de présence signée et la photo de la précédente ne sont pas déposées, refus d’un PDF comme photo, dossier complet et notification à l’administrateur, cochage des présents depuis un fichier Excel (code ou nom), observations, onglet « Procès-verbaux (PV) » généré automatiquement et impression. 23 contrôles. Pas de migration.
