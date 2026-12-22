@@ -21237,7 +21237,7 @@ const SAS_IND = {
   const PF = 'ra';
   const BUCKET = 'gecci-pro';
   const MAX_FICHIER = 10 * 1024 * 1024;
-  const GX = window.GX = { client: null, group: null, role: null, email: '', notifs: [], ouvert: false };
+  const GX = window.GX = { client: null, group: null, role: null, email: '', notifs: [], ouvert: false, ouvrirRef: {} };
   const e_ = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const msg = (t, bad) => { try { toast(t, bad); } catch (x) { console.log(t); } };
   const norm = (s) => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
@@ -21580,7 +21580,7 @@ const SAS_IND = {
     p.querySelectorAll('[data-gx-n]').forEach(el => el.onclick = async () => {
       const n = GX.notifs.find(x => String(x.id) === el.dataset.gxN); if (!n) return;
       if (!n.lu_le) await GX.client.rpc('gecci_notif_lue', { p_famille: F, p_group: GX.group, p_id: n.id });
-      GX.ouvert = false; panneau(); if (n.page && PAGES[n.page]) go(n.page); chargerNotifs();
+      GX.ouvert = false; panneau(); if (n.page && PAGES[n.page]) go(n.page); if (n.ref && GX.ouvrirRef[n.page]) setTimeout(() => GX.ouvrirRef[n.page](n.ref), 50); chargerNotifs();
     });
   }
 
@@ -21965,6 +21965,132 @@ const SAS_IND = {
       const r = S.data.juridique.find(x => x.id === el.dataset.id); if (!r) return;
       const sorte = (document.getElementById('gx-s-regle') || {}).value || 'original';
       const out = await ajouterPieces('juridique', r, sorte); if (out) { S.editing = out; drawer(out.id + ' · ' + (out.titre || ''), regleForm(out), 'gxSaveRegle'); }
+    };
+  }
+
+  /* =================================================================
+     Lot 3 · preuves documentaires obligatoires, exigence par exigence
+     - chaque preuve attendue cochée doit avoir au moins un document déposé ;
+     - contrôles automatiques avant la soumission (présence, format, date, doublons) ;
+     - dans un chapitre, une exigence se soumet après la précédente ;
+     - la soumission notifie l'administrateur ; lui seul confirme « Conforme »
+       (contrôle aussi fait par la base de données).
+     ================================================================= */
+  if (typeof PRV !== 'undefined' && PRV.items && PRV.items.length && PAGES.preuves && ACT.openPrv) {
+    const FAIT = ['Preuve disponible', 'Validée GEC-CI', 'Sans objet'];
+    const recDe = (num) => (S.data.preuves || []).find(x => x.num === num) || null;
+    const itemDe = (num) => PRV.items.find(i => i.num === num);
+    const precedente = (it) => { const L = PRV.items.filter(i => i.num[0] === it.num[0]); const k = L.findIndex(i => i.num === it.num); for (let j = k - 1; j >= 0; j--) { const r = recDe(L[j].num); if (!r || !FAIT.includes(r.statut)) return L[j]; } return null; };
+    const suivante = (it) => { const k = PRV.items.findIndex(i => i.num === it.num); return PRV.items.slice(k + 1).find(i => { const r = recDe(i.num); return !r || !FAIT.includes(r.statut); }) || null; };
+    const FORMATS = /\.(pdf|jpe?g|png|webp|heic|heif|docx?|xlsx?|csv)$/i;
+    function verifier(it, r, dateTxt) {
+      const err = [], alerte = []; const pieces = r.pieces || []; const cv = r.couverture || {};
+      const coches = Object.keys(cv).filter(k => cv[k]).map(Number);
+      if (!pieces.length) err.push('Aucun document déposé : la preuve physique est obligatoire.');
+      if (!coches.length) err.push('Cochez au moins une preuve attendue que vos documents couvrent.');
+      coches.forEach(i => { if (!pieces.some(p => p.attendu === i)) err.push(`Preuve cochée sans document : « ${(it.preuves_doc || [])[i] || 'preuve ' + (i + 1)} ».`); });
+      (it.preuves_doc || []).forEach((t, i) => { if (!cv[i]) alerte.push(`Preuve attendue non fournie : « ${t} ».`); });
+      pieces.forEach(p => { if (!FORMATS.test(p.nom || '')) err.push(`Format non reconnu : « ${p.nom} ».`); if (!(p.taille > 0)) err.push(`Fichier vide : « ${p.nom} ».`); });
+      const autres = new Map(); (S.data.preuves || []).filter(x => x.num !== it.num).forEach(x => (x.pieces || []).forEach(p => autres.set(p.nom + '|' + p.taille, x.num)));
+      pieces.forEach(p => { const n = autres.get(p.nom + '|' + p.taille); if (n) alerte.push(`« ${p.nom} » est aussi déposé pour l’exigence ${n} : vérifiez qu’il prouve bien les deux.`); });
+      const d = dateTxt || r.date;
+      if (!d) err.push('Indiquez la date de la preuve.');
+      else if (d > todayISO) err.push('La date de la preuve est dans le futur.');
+      else if (d < addDays(todayISO, -3 * 365)) alerte.push('Preuve datée de plus de 3 ans : vérifiez qu’elle est toujours valable.');
+      return { ok: !err.length, err, alerte };
+    }
+    GX.verifierPreuve = verifier;
+    const tampon = (r) => r && r.validation && r.validation.mot === 'Conforme' ? `<span class="chip ok">Conforme · ${e_(r.validation.par || '')} · ${r.validation.le ? new Date(r.validation.le).toLocaleDateString('fr-FR') : ''}</span>` : '';
+    function bloc(it, r) {
+      r = r || {}; const cv = r.couverture || {}; const v = verifier(it, r); const admin = GX.role === 'admin'; const prev = precedente(it);
+      const peutSoumettre = canWrite() && S.mode === 'db' && r.statut !== 'Validée GEC-CI';
+      const ligne = (t, i) => { const ps = (r.pieces || []).filter(p => p.attendu === i);
+        return `<div class="gx-file" style="display:block"><label style="display:flex;gap:8px;align-items:flex-start"><input type="checkbox" class="gx-cv" data-i="${i}" ${cv[i] ? 'checked' : ''} ${peutSoumettre ? '' : 'disabled'}><span><b>${e_(t)}</b></span></label>${GX.listeHTML(ps)}<div style="margin-top:4px">${btnAjout('gxPrvPiece', `data-i="${i}"`)}</div></div>`; };
+      return `<div class="card" id="gx-prv" style="margin-top:12px;border-left:4px solid #C9A227"><h2 style="font-size:16px">Preuves documentaires déposées <span class="sub">obligatoires</span></h2>
+        <p class="note">Cochez chaque preuve attendue que vous fournissez et déposez le document physique scanné ou photographié. La plateforme contrôle la présence, le format, la date et les doublons ; la conformité du contenu est confirmée par l’administrateur.</p>
+        ${r.validation && r.validation.mot === 'Conforme' ? `<div class="card" style="background:#dcefe4;margin:6px 0"><b>Conforme</b> · confirmé par ${e_(r.validation.par || '')} le ${new Date(r.validation.le).toLocaleString('fr-FR')}</div>` : ''}
+        ${r.validation && r.validation.mot === 'Non conforme' ? `<div class="card" style="background:#fde2e1;margin:6px 0"><b>Non conforme</b> · ${e_(r.validation.motif || '')} · ${e_(r.validation.par || '')} le ${new Date(r.validation.le).toLocaleString('fr-FR')}</div>` : ''}
+        <div class="gx-files">${(it.preuves_doc || []).map(ligne).join('')}${ligne('Autre document utile', -1)}</div>
+        <div class="card" style="margin-top:10px;background:var(--surface2)"><b>Contrôle automatique</b> ${v.ok ? chip('Prêt à soumettre', 'ok') : chip(v.err.length + ' point(s) bloquant(s)', 'bad')}
+          ${v.err.length ? `<ul class="note" style="color:var(--bad)">${v.err.map(x => `<li>${e_(x)}</li>`).join('')}</ul>` : ''}${v.alerte.length ? `<ul class="note">${v.alerte.map(x => `<li>${e_(x)}</li>`).join('')}</ul>` : ''}
+          ${prev && !admin ? `<p class="note" style="color:var(--bad)">Terminez d’abord l’exigence ${e_(prev.num)} de ce chapitre : les exigences se soumettent dans l’ordre.</p>` : ''}</div>
+        <div class="toolbar" style="margin-top:10px">
+          <button class="btn primary" data-act="gxPrvSoumettre" ${peutSoumettre && (admin || !prev) ? '' : 'disabled'}>Soumettre pour vérification</button>
+          ${admin ? `<button class="btn" data-act="gxPrvConforme" style="background:#145c36;color:#fff" ${S.mode === 'db' && v.ok ? '' : 'disabled'}>Confirmer : Conforme</button><button class="btn" data-act="gxPrvNonConforme" ${S.mode === 'db' ? '' : 'disabled'}>Déclarer non conforme</button>` : ''}
+          <span class="sp"></span>${suivante(it) ? `<button class="btn" data-act="gxPrvSuivante">Exigence suivante : ${e_(suivante(it).num)} →</button>` : ''}</div></div>`;
+    }
+    function ouvrir(num) {
+      const it = itemDe(num); if (!it) return;
+      O0({ dataset: { n: num } });
+      const r = recDe(num) || {};
+      if (S.drawer) {
+        let d = S.drawer.replace('</div><footer>', bloc(it, r) + '</div><footer>');
+        if (GX.role !== 'admin') d = d.replace(/<option\s*(selected)?\s*>Validée GEC-CI<\/option>/g, '');
+        S.drawer = d; render();
+      }
+    }
+    GX.ouvrirRef.preuves = ouvrir;
+    const O0 = ACT.openPrv;
+    ACT.openPrv = function (el) { ouvrir(el.dataset.n); };
+    const courant = () => S.editing && S.editing.num ? { it: itemDe(S.editing.num), r: recDe(S.editing.num) || { id: safeId('PRV-' + S.editing.num), num: S.editing.num } } : null;
+    const lireForm = (r) => ({ ...r, refs: val('pv-r'), lieu: val('pv-l'), date: val('pv-d') || r.date || '', par: val('pv-p'), note: val('pv-c'), justif: val('pv-j') });
+    async function ecrire(o, message) { try { await GX.ecrireDoc('preuves', { ...o, maj: todayISO }); if (message) msg(message); return true; } catch (x) { msg('Enregistrement refusé : ' + x.message, true); return false; } }
+    function refsAuto(r) { return r.refs || (r.pieces || []).map(p => p.nom).join('\n'); }
+    document.addEventListener('change', (ev) => {
+      const el = ev.target; if (!el.classList || !el.classList.contains('gx-cv')) return; const c = courant(); if (!c) return;
+      const cv = { ...(c.r.couverture || {}) }; cv[el.dataset.i] = el.checked; const o = { ...lireForm(c.r), couverture: cv, statut: c.r.statut || 'En cours' };
+      ecrire(o).then(() => ouvrir(c.it.num));
+    });
+    ACT.gxPrvPiece = async (el) => {
+      const c = courant(); if (!c) return; const i = +el.dataset.i;
+      const fs = await GX.choisir('.pdf,.jpg,.jpeg,.png,.webp,.doc,.docx,.xls,.xlsx', true); if (!fs.length) return;
+      const pieces = (c.r.pieces || []).slice(); let n = 0;
+      for (const f of fs) { try { const m = await GX.envoyer('preuves', c.r.id || safeId('PRV-' + c.it.num), f); pieces.push({ ...m, attendu: i }); n++; } catch (x) { msg(x.message || String(x), true); } }
+      if (!n) return; const cv = { ...(c.r.couverture || {}) }; if (i >= 0) cv[i] = true;
+      const base = lireForm(c.r); const o = { ...base, id: c.r.id || safeId('PRV-' + c.it.num), num: c.it.num, pieces, couverture: cv, statut: ['À préparer', '', undefined].includes(c.r.statut) ? 'En cours' : c.r.statut };
+      if (await ecrire(o, n + ' document(s) déposé(s).')) ouvrir(c.it.num);
+    };
+    ACT.gxPrvSoumettre = async () => {
+      const c = courant(); if (!c) return;
+      if (GX.role !== 'admin') { const p = precedente(c.it); if (p) return msg(`Terminez d’abord l’exigence ${p.num} de ce chapitre.`, true); }
+      const o = { ...lireForm(c.r), id: c.r.id || safeId('PRV-' + c.it.num), num: c.it.num };
+      const v = verifier(c.it, o, o.date); if (!v.ok) { msg('Soumission refusée : ' + v.err[0], true); return ouvrir(c.it.num); }
+      o.refs = refsAuto(o); o.statut = 'Preuve disponible'; o.soumis_le = new Date().toISOString(); o.soumis_par = GX.email; delete o.validation;
+      if (await ecrire(o, `Exigence ${c.it.num} soumise : l’administrateur est averti.`)) {
+        if (GX.role !== 'admin') GX.notifier({ type: 'preuve', titre: `Preuves de l’exigence ${c.it.num} à vérifier`, detail: `${(o.pieces || []).length} document(s) déposé(s) par ${GX.email}.`, page: 'preuves', ref: c.it.num });
+        ouvrir(c.it.num);
+      }
+    };
+    ACT.gxPrvConforme = async () => {
+      const c = courant(); if (!c || GX.role !== 'admin') return;
+      const o = { ...lireForm(c.r), id: c.r.id || safeId('PRV-' + c.it.num), num: c.it.num };
+      const v = verifier(c.it, o, o.date); if (!v.ok) return msg('Contrôle automatique non passé : ' + v.err[0], true);
+      o.refs = refsAuto(o); o.statut = 'Validée GEC-CI'; o.validePar = o.validePar || GX.email; o.validation = { mot: 'Conforme', par: GX.email, le: new Date().toISOString() };
+      if (await ecrire(o, `Exigence ${c.it.num} : Conforme.`)) ouvrir(c.it.num);
+    };
+    ACT.gxPrvNonConforme = async () => {
+      const c = courant(); if (!c || GX.role !== 'admin') return;
+      const motif = (window.prompt('Motif de la non-conformité (il sera visible par l’équipe) :') || '').trim(); if (!motif) return;
+      const o = { ...lireForm(c.r), id: c.r.id || safeId('PRV-' + c.it.num), num: c.it.num, statut: 'Non conforme', validation: { mot: 'Non conforme', motif, par: GX.email, le: new Date().toISOString() } };
+      if (await ecrire(o, `Exigence ${c.it.num} : non conforme. Ouvrez une non-conformité dans le registre.`)) ouvrir(c.it.num);
+    };
+    ACT.gxPrvSuivante = () => { const c = courant(); if (!c) return; const n = suivante(c.it); if (n) ouvrir(n.num); };
+    // le bouton « Enregistrer » du dossier suit les mêmes règles
+    ACT.savePrv = async () => {
+      const c = courant(); if (!c) return; const st = val('pv-s');
+      if (st === 'Validée GEC-CI' && c.r.statut !== 'Validée GEC-CI') return GX.role === 'admin' ? ACT.gxPrvConforme() : msg('Seul l’administrateur confirme la conformité d’une preuve.', true);
+      if (st === 'Preuve disponible' && c.r.statut !== 'Preuve disponible') return ACT.gxPrvSoumettre();
+      if (st === 'Sans objet' && !val('pv-j')) return msg('Écrivez pourquoi l’exigence ne s’applique pas.', true);
+      const o = { ...lireForm(c.r), id: c.r.id || safeId('PRV-' + c.it.num), num: c.it.num, statut: st };
+      if (await ecrire(o, 'Exigence ' + c.it.num + ' : ' + st + '.')) closeDrawer();
+    };
+    // liste : le statut ne se change plus d'un clic ; il passe par le dossier (contrôles et validation)
+    const PV = PAGES.preuves;
+    PAGES.preuves = function () {
+      const h = String(PV.apply(this, arguments));
+      return h.replace(/<td onclick="event.stopPropagation\(\)"><select class="inp pv-st" data-n="([^"]+)"[^>]*>[\s\S]*?<\/select><\/td>/g, (m, n) => {
+        const num = n.replace(/&amp;/g, '&'); const r = recDe(num) || {}; const st = r.statut || 'À préparer';
+        return `<td>${chip(e_(st), PST_CLS[st] || '')}${tampon(r) ? '<div>' + tampon(r) + '</div>' : ''}${(r.pieces || []).length ? `<div class="note">${r.pieces.length} document(s)</div>` : ''}</td>`; });
     };
   }
 })();
