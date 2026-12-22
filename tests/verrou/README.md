@@ -1,0 +1,11 @@
+# Tests du verrou des modules sensibles
+
+Base Postgres locale (port 5544, socket /tmp) qui reproduit les tables de production, puis la migration :
+
+    createdb t && psql -d t -f 00_mock_supabase.sql -f 01_base_prod.sql -f ../../supabase/migrations/20261222120000_verrou_modules_sensibles.sql
+    psql -d t -f test_verrou.sql          # 22 contrôles en SQL (11 refus attendus)
+    npm install jsdom@24 pg@8 && node test_ui.js   # 56 contrôles sur les vraies pages, compte admin et compte éditeur
+    PGDB=t2 node test_sans_migration.js   # la page reste utilisable tant que la base n'est pas migrée (base t2 sans la migration)
+
+fakesupa.js remplace le client Supabase : chaque requête est exécutée dans la base locale sous le rôle
+« authenticated » et l'identité du compte connecté, donc les règles RLS de la migration s'appliquent.
