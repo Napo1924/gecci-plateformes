@@ -21382,6 +21382,7 @@ const SAS_IND = {
       case 'date': return enDate(v);
       case 'annee': { if (v === '' || v == null) return ''; const d = enDate(v); if (d) return +d.slice(0, 4); const n = enNombre(v); return n && n > 1900 && n < 2100 ? Math.round(n) : null; }
       case 'bool': return enBool(v);
+      case 'gps': { if (v === '' || v == null) return ''; const t = String(v).replace(/\s|\u00a0/g, '').replace(',', '.'); return t === '' ? '' : isNaN(+t) ? null : t; }
       case 'choix': return enChoix(v, champ.options, champ.syn);
       default: return v == null ? '' : String(v);
     }
@@ -21657,8 +21658,8 @@ const SAS_IND = {
     { k: 'surface', l: 'Superficie mesurée (ha)', type: 'nombre', requis: true, syn_col: ['superficie', 'superficie mesuree', 'surface', 'surface ha', 'superficie ha', 'superficie gps'] },
     { k: 'surfaceDecl', l: 'Superficie déclarée (ha)', type: 'nombre', syn_col: ['superficie declaree', 'surface declaree'] },
     { k: 'annee', l: 'Année de plantation', type: 'annee', syn_col: ['annee de plantation', 'annee creation', 'date de creation', 'age plantation'] },
-    { k: 'lat', l: 'Latitude', type: 'nombre', syn_col: ['latitude', 'lat', 'y', 'coord y', 'gps latitude'] },
-    { k: 'lon', l: 'Longitude', type: 'nombre', syn_col: ['longitude', 'lon', 'long', 'x', 'coord x', 'gps longitude'] },
+    { k: 'lat', l: 'Latitude', type: 'gps', syn_col: ['latitude', 'lat', 'y', 'coord y', 'gps latitude'] },
+    { k: 'lon', l: 'Longitude', type: 'gps', syn_col: ['longitude', 'lon', 'long', 'x', 'coord x', 'gps longitude'] },
     { k: 'foncier', l: 'Statut foncier', type: 'choix', options: ['Titre foncier', 'Certificat foncier', 'Attestation villageoise', 'Contrat abougnon', 'Contrat abounan', 'Location', 'En litige', 'Aucun document'] },
     { k: 'risque', l: 'Risque de déforestation', type: 'choix', options: ['Non analysé', 'Faible', 'À vérifier', 'Élevé'], syn: { 'Faible': ['bas', 'low'], 'Élevé': ['eleve', 'haut', 'high', 'fort'], 'À vérifier': ['moyen', 'medium', 'a verifier'] } },
     { k: 'statut', l: 'Statut de la parcelle', type: 'choix', options: ['Active', 'Sous surveillance', 'Exclue'] },
@@ -21680,16 +21681,14 @@ const SAS_IND = {
         const k = String(o.producteur).trim(); const p = c.mem.id.get(k) || c.mem.carte.get(k) || c.mem.nom.get(norm(k));
         if (!p) throw new Error(`membre « ${k} » introuvable`);
         if (!(o.surface > 0)) throw new Error('superficie mesurée absente ou nulle');
-        if ((o.lat === '') !== (o.lon === '')) throw new Error('latitude et longitude vont ensemble');
-        if (o.lat !== '' && (o.lat < 4 || o.lat > 11 || o.lon > -2 || o.lon < -9)) throw new Error('coordonnées hors de Côte d’Ivoire (latitude positive, longitude négative)');
+        verifierGps(o);
         const ex = o.id ? c.par.get(o.id) : null;
         let id = ex ? ex.id : o.id;
         if (!id) { c.nb[p.id] = (c.nb[p.id] || 0) + 1; id = `PAR-CI-${p.id.slice(-6)}-P` + String(c.nb[p.id]).padStart(2, '0'); while (c.par.has(id) || c.vus.has(id)) { c.nb[p.id]++; id = `PAR-CI-${p.id.slice(-6)}-P` + String(c.nb[p.id]).padStart(2, '0'); } }
         if (c.vus.has(id)) throw new Error(`code ${id} en double dans le fichier`); c.vus.add(id);
         const rec = { ...(ex || {}), id, producteur: p.id };
         Object.entries(o).forEach(([kk, v]) => { if (!['id', 'producteur'].includes(kk) && v !== '' && v != null) rec[kk] = v; });
-        if (rec.lat !== undefined && rec.lat !== '') { rec.lat = String(rec.lat); rec.lon = String(rec.lon); }
-        if (!rec.risque) rec.risque = 'Non analysé';
+        appliquerRisque(rec, !!o.risque);
         if (!rec.statut) rec.statut = 'Active';
         if (rec.zoneProtegee) rec.statut = 'Exclue';
         rec.polygone = !!rec.polygone; rec.zoneProtegee = !!rec.zoneProtegee; rec.maj = todayISO;
@@ -21699,12 +21698,166 @@ const SAS_IND = {
       apres: (b) => { msg(`${b.total - b.echecs.length} parcelle(s) importée(s).`); if (GX.role !== 'admin') GX.notifier({ type: 'import', titre: `Import de ${b.total - b.echecs.length} parcelle(s)`, detail: `Par ${GX.email}.`, page: 'parcelles' }); },
     });
   }
+  /* ---------------- risque calculé d'une parcelle (lot 2) ---------------- */
+  function verifierGps(o) {
+    if ((o.lat === '' || o.lat == null) !== (o.lon === '' || o.lon == null)) throw new Error('latitude et longitude vont ensemble');
+    if (o.lat !== '' && o.lat != null && (+o.lat < 4 || +o.lat > 11 || +o.lon > -2 || +o.lon < -9)) throw new Error('coordonnées hors de Côte d’Ivoire (latitude positive, longitude négative)');
+  }
+  const RANG = { 'Non analysé': 0, 'Faible': 1, 'À vérifier': 2, 'Élevé': 3 };
+  // Règles GEC-CI (repères : RA 2020 v1.4, exigence 6.1.1, date limite du 1er janvier 2014 ; règlement européen EUDR, 31 décembre 2020 ; exigence 1.2.10 pour le polygone).
+  function risqueCalcule(pa) {
+    const m = []; let n = 'Faible';
+    const monte = (niv, motif) => { m.push(motif); if (RANG[niv] > RANG[n]) n = niv; };
+    const ancien = /cacao|cafe|caf\u00e9|culture|vivrier|replant|ancienne/i.test(GX.norm(pa.usage || ''));
+    const foret = /foret|forest|defrich|brousse/.test(GX.norm(pa.usage || ''));
+    if (pa.zoneProtegee) monte('Élevé', 'parcelle dans une aire protégée ou une forêt classée');
+    if (foret) monte('Élevé', 'usage antérieur déclaré : forêt ou défrichement');
+    const an = +pa.annee || 0;
+    if (an >= 2021 && !ancien) monte('Élevé', `plantée en ${an}, après le 31 décembre 2020 (EUDR) sans preuve d’une culture antérieure`);
+    else if (an >= 2021) monte('À vérifier', `plantée en ${an} : vérifier par l’imagerie que le terrain était déjà cultivé avant 2021`);
+    else if (an >= 2014 && !ancien) monte('À vérifier', `plantée en ${an}, après le 1er janvier 2014 (Rainforest Alliance 6.1.1) : vérifier l’usage antérieur`);
+    if (!an) monte('À vérifier', 'année de plantation inconnue');
+    if (!(pa.lat && pa.lon)) monte('À vérifier', 'point GPS manquant : contrôle cartographique impossible');
+    if (+pa.surface >= 4 && !pa.polygone) monte('À vérifier', 'polygone obligatoire à partir de 4 ha (exigence 1.2.10)');
+    if (/jachere/.test(GX.norm(pa.usage || ''))) monte('À vérifier', 'jachère ancienne : vérifier qu’elle n’était pas redevenue une forêt');
+    return { niveau: n, motifs: m };
+  }
+  GX.risqueCalcule = risqueCalcule;
+  // Le risque retenu est le plus élevé entre celui déclaré et celui calculé : le calcul ne baisse jamais un risque.
+  function appliquerRisque(rec, declare) {
+    const r = risqueCalcule(rec);
+    rec.risqueAuto = r.niveau; rec.risqueMotifs = r.motifs; rec.risqueCalculeLe = todayISO;
+    const actuel = declare ? rec.risque : (rec.risque && rec.risque !== 'Non analysé' ? rec.risque : '');
+    rec.risque = actuel && RANG[actuel] >= RANG[r.niveau] ? actuel : r.niveau;
+    if (rec.zoneProtegee) rec.statut = 'Exclue';
+  }
+  if (typeof parcelleWarn === 'function') { const W0 = parcelleWarn; parcelleWarn = function (pa) { const r = W0.apply(this, arguments); (pa && pa.risqueMotifs || []).forEach(x => r.push('Risque calculé : ' + x)); return r; }; }
+  ACT.gxRisques = async () => {
+    if (!peutImporter()) return;
+    const L = S.data.parcelles.filter(x => x.statut !== 'Exclue' || x.zoneProtegee); let n = 0, h = 0;
+    for (const pa of L) { const rec = { ...pa }; appliquerRisque(rec, false); if (rec.risque !== pa.risque || JSON.stringify(rec.risqueMotifs) !== JSON.stringify(pa.risqueMotifs || [])) { try { await GX.ecrireDoc('parcelles', rec); n++; if (rec.risque === 'Élevé') h++; } catch (x) { } } }
+    msg(`${L.length} parcelle(s) analysée(s), ${n} mise(s) à jour${h ? ', dont ' + h + ' en risque élevé' : ''}.`);
+  };
+
+  /* ---------------- import du GMR : membres et parcelles en une fois (lot 2) ---------------- */
+  const CH_GMR = CH_MEMBRES.map(c => c.k === 'id' ? { ...c, syn_col: [...c.syn_col, 'member id', 'code membre', 'id membre'] } : c).concat(
+    CH_PARCELLES.filter(c => c.k !== 'producteur').map(c => ({ ...c, k: 'pa_' + c.k, requis: false, l: c.l.startsWith('Parcelle') || c.l.startsWith('Code parcelle') ? c.l : c.l + ' (parcelle)',
+      syn_col: [...(c.syn_col || []), ...({ id: ['farm id', 'plot id', 'code champ'], surface: ['farm size', 'plot size', 'area ha', 'superficie totale'], lat: ['gps lat'], lon: ['gps long'], annee: ['year of planting', 'planting year'] }[c.k] || [])] })));
+  function importerGmr() {
+    GX.importer({ titre: 'Importer le GMR (registre des membres et de leurs parcelles)', cle: 'gmr', champs: CH_GMR, feuille: /gmr|registre|membre/i,
+      preparer: () => {
+        const par = { id: new Map(), carte: new Map(), nom: new Map() };
+        S.data.producteurs.forEach(p => { par.id.set(p.id, p); if (p.carte) par.carte.set(String(p.carte).trim(), p); par.nom.set(cleMembre(p), p); });
+        const pars = new Map(S.data.parcelles.map(x => [x.id, x])); const nb = {}; S.data.parcelles.forEach(x => { nb[x.producteur] = (nb[x.producteur] || 0) + 1; });
+        return { par, liste: S.data.producteurs.slice(), pars, nb, vusP: new Set(), membresFichier: new Map() };
+      },
+      construire: (o, c) => {
+        // membre : une même personne peut revenir sur plusieurs lignes (une par parcelle)
+        const cleF = o.id || (o.carte && 'C:' + o.carte) || 'N:' + cleMembre(o);
+        let mem = c.membresFichier.get(cleF);
+        if (!mem) {
+          const ex = (o.id && c.par.id.get(o.id)) || (o.carte && c.par.carte.get(String(o.carte).trim())) || c.par.nom.get(cleMembre(o)) || null;
+          if (!o.nom && !ex) throw new Error('Nom manquant');
+          const enf = +o.enfants || 0, scol = +o.enfantsScol || 0; if (o.enfantsScol !== '' && o.enfants !== '' && scol > enf) throw new Error('plus d’enfants scolarisés que d’enfants de 5 à 17 ans');
+          const id = ex ? ex.id : (o.id || nextId(c.liste, 'PR-CI-', 6));
+          const rec = { ...(ex || {}), id, structure: S.cfg.code };
+          CH_MEMBRES.forEach(f => { if (f.k !== 'id' && o[f.k] !== '' && o[f.k] != null) rec[f.k] = o[f.k]; });
+          rec.nom = String(rec.nom || '').toUpperCase(); if (!rec.statut) rec.statut = 'Actif'; if (!rec.carteStatut) rec.carteStatut = rec.carte ? 'Active' : 'Non délivrée';
+          ['accord', 'consentement', 'engagement'].forEach(k => { rec[k] = !!rec[k]; }); rec.importe_le = todayISO;
+          if (!ex) c.liste.push(rec);
+          mem = { rec, maj: !!ex, ecrit: false }; c.membresFichier.set(cleF, mem);
+        }
+        // parcelle de la ligne
+        let pa = null;
+        const v = (k) => o['pa_' + k];
+        if (v('surface') !== '' && v('surface') != null) {
+          if (!(v('surface') > 0)) throw new Error('superficie de la parcelle nulle');
+          const po = { lat: v('lat'), lon: v('lon') }; verifierGps(po);
+          const ex = v('id') ? c.pars.get(v('id')) : null; const pid = mem.rec.id;
+          let id = ex ? ex.id : v('id');
+          if (!id) { do { c.nb[pid] = (c.nb[pid] || 0) + 1; id = `PAR-CI-${pid.slice(-6)}-P` + String(c.nb[pid]).padStart(2, '0'); } while (c.pars.has(id) || c.vusP.has(id)); }
+          if (c.vusP.has(id)) throw new Error(`parcelle ${id} en double dans le fichier`); c.vusP.add(id);
+          pa = { ...(ex || {}), id, producteur: pid };
+          CH_PARCELLES.forEach(f => { if (!['id', 'producteur'].includes(f.k) && v(f.k) !== '' && v(f.k) != null) pa[f.k] = v(f.k); });
+          pa.polygone = !!pa.polygone; pa.zoneProtegee = !!pa.zoneProtegee; if (!pa.statut) pa.statut = 'Active'; pa.maj = todayISO;
+          appliquerRisque(pa, v('risque') !== '' && v('risque') != null);
+        }
+        return { rec: { mem, pa }, maj: mem.maj && !pa };
+      },
+      ecrire: async (r) => { if (!r.mem.ecrit) { r.mem.ecrit = true; await GX.ecrireDoc('producteurs', r.mem.rec); } if (r.pa) await GX.ecrireDoc('parcelles', r.pa); },
+      apres: (b) => { msg(`GMR importé : ${b.total - b.echecs.length} ligne(s).`); if (GX.role !== 'admin') GX.notifier({ type: 'import', titre: `Import du GMR (${b.total - b.echecs.length} ligne(s))`, detail: `Par ${GX.email}.`, page: 'producteurs' }); },
+    });
+  }
+  ACT.gxImpGmr = () => importerGmr();
+
+  /* ---------------- import du registre des pesées (lot 2) ---------------- */
+  const CH_PESEES = [
+    { k: 'ticket', l: 'N° du ticket de pesée', syn_col: ['ticket', 'numero ticket', 'n ticket', 'bon de pesee', 'numero bon'] },
+    { k: 'date', l: 'Date', type: 'date', requis: true, syn_col: ['date', 'date de pesee', 'date achat', 'date d achat'] },
+    { k: 'magasin', l: 'Magasin', syn_col: ['magasin', 'point d achat', 'section'] },
+    { k: 'producteur', l: 'Membre (code, n° de carte ou nom)', requis: true, syn_col: ['code producteur', 'code membre', 'producteur', 'membre', 'nom du producteur'] },
+    { k: 'carte', l: 'N° carte présentée', syn_col: ['numero carte', 'carte producteur', 'carte presentee', 'n carte'] },
+    { k: 'parcelle', l: 'Parcelle d’origine', syn_col: ['code parcelle', 'parcelle', 'champ'] },
+    { k: 'qualite', l: 'Qualité', type: 'choix', options: ['Conforme (bien fermenté, séché, trié)', 'Réfaction : fèves mal séchées', 'Réfaction : corps étrangers', 'Réfaction : fèves ardoisées ou moisies', 'Refus : lot non marchand'], syn: { 'Conforme (bien fermenté, séché, trié)': ['conforme', 'bon', 'bonne', 'ok', 'grade 1'] } },
+    { k: 'brut', l: 'Poids brut (kg)', type: 'nombre', requis: true, syn_col: ['poids brut', 'brut', 'poids brut kg'] },
+    { k: 'tare', l: 'Tare (kg)', type: 'nombre', syn_col: ['tare', 'tare sacs'] },
+    { k: 'refaction', l: 'Réfaction (kg)', type: 'nombre', syn_col: ['refaction', 'reduction qualite'] },
+    { k: 'net', l: 'Poids net (kg)', type: 'nombre', aide: 'Contrôle seulement : le poids net est recalculé (brut − tare − réfaction)', syn_col: ['poids net', 'net', 'poids net kg'] },
+    { k: 'prix', l: 'Prix payé (FCFA/kg)', type: 'nombre', syn_col: ['prix', 'prix unitaire', 'prix kg', 'prix fcfa kg'] },
+    { k: 'paiement', l: 'Mode de paiement', type: 'choix', options: ['Mobile money', 'Virement', 'Circuit prévu par la carte du producteur'], syn: { 'Mobile money': ['orange money', 'mtn money', 'moov money', 'wave', 'mobile'] } },
+    { k: 'peseur', l: 'Peseur', syn_col: ['peseur', 'nom du peseur'] },
+    { k: 'caissier', l: 'Caissier', syn_col: ['caissier', 'nom du caissier', 'payeur'] },
+  ];
+  function importerPesees() {
+    if (!S.data.producteurs.length || !S.data.parcelles.length) return msg('Importez d’abord le GMR (membres et parcelles) : chaque pesée doit venir d’une parcelle connue.', true);
+    GX.importer({ titre: 'Importer le registre des pesées', cle: 'pesees', champs: CH_PESEES, feuille: /pes|achat|ticket/i,
+      preparer: () => {
+        const mem = { id: new Map(), carte: new Map(), nom: new Map() };
+        S.data.producteurs.forEach(p => { mem.id.set(p.id, p); if (p.carte) mem.carte.set(String(p.carte).trim(), p); mem.nom.set(norm(p.nom + ' ' + p.prenoms), p); });
+        const tickets = new Map(S.data.achats.filter(a => a.ticket).map(a => [String(a.ticket), a]));
+        return { mem, tickets, liste: S.data.achats.slice(), d: derive(), cumul: cumulCert(), vus: new Set() };
+      },
+      construire: (o, c) => {
+        const k = String(o.producteur).trim(); const p = c.mem.id.get(k) || c.mem.carte.get(k) || c.mem.nom.get(norm(k));
+        if (!p) throw new Error(`membre « ${k} » introuvable`);
+        const tare = +o.tare || 0, ref = +o.refaction || 0;
+        if (!(o.brut > 0) || tare < 0 || tare + ref >= o.brut) throw new Error('poids brut, tare et réfaction incohérents');
+        if (o.net !== '' && o.net != null && Math.abs((o.brut - tare - ref) - o.net) > 0.5) throw new Error(`poids net du fichier (${o.net} kg) différent du calcul (${o.brut - tare - ref} kg)`);
+        const carte = String(o.carte || p.carte || '').trim();
+        if (!carte) throw new Error('aucune carte du producteur : achat refusé depuis le 1er septembre 2026');
+        const prix = +o.prix || 0; if (!(prix > 0)) throw new Error('prix payé manquant');
+        if (S.cfg.prixOfficiel && prix < +S.cfg.prixOfficiel) throw new Error(`prix ${prix} FCFA/kg sous le prix officiel (${S.cfg.prixOfficiel})`);
+        if (!o.peseur || !o.caissier) throw new Error('peseur ou caissier manquant');
+        if (GX.norm(o.peseur) === GX.norm(o.caissier)) throw new Error('le peseur et le caissier doivent être deux personnes différentes');
+        if (String(o.qualite || '').startsWith('Refus')) throw new Error('lot non marchand : à noter au registre qualité, sans achat');
+        const parcs = S.data.parcelles.filter(x => x.producteur === p.id && x.statut !== 'Exclue');
+        let parc = o.parcelle ? S.data.parcelles.find(x => x.id === String(o.parcelle).trim()) : (parcs.length === 1 ? parcs[0] : null);
+        if (!parc) throw new Error(o.parcelle ? `parcelle ${o.parcelle} introuvable` : 'parcelle d’origine à préciser (membre avec plusieurs parcelles ou aucune)');
+        if (parc.producteur !== p.id) throw new Error(`parcelle ${parc.id} d’un autre membre`);
+        const t = o.ticket ? String(o.ticket).trim() : '';
+        if (t && c.vus.has(t)) throw new Error(`ticket ${t} en double dans le fichier`); if (t) c.vus.add(t);
+        const ex = t ? c.tickets.get(t) : null;
+        const yy = String(o.date).slice(0, 4); const id = ex ? ex.id : nextId(c.liste, 'TRX-' + yy + '-', 6);
+        const a = { ...(ex || {}), id, ticket: t || 'PES' + id.slice(3), date: o.date, saisie: todayISO, magasin: o.magasin || (ex && ex.magasin) || mags()[0], producteur: p.id, carte, parcelle: parc.id, qualite: o.qualite || 'Conforme (bien fermenté, séché, trié)', brut: o.brut, tare, refaction: ref, prix, paiement: o.paiement || 'Mobile money', peseur: o.peseur, caissier: o.caissier, importe_le: todayISO };
+        Object.assign(a, classify(a, c.d.ctx, c.cumul)); a.montant = a.net * prix;
+        if (a.certKg) c.cumul[a.parcelle] = (c.cumul[a.parcelle] || 0) + a.certKg;
+        if (!ex) c.liste.push(a);
+        return { rec: a, maj: !!ex };
+      },
+      ecrire: (rec) => GX.ecrireDoc('achats', rec),
+      apres: (b) => { msg(`${b.total - b.echecs.length} pesée(s) importée(s).`); if (GX.role !== 'admin') GX.notifier({ type: 'import', titre: `Import de ${b.total - b.echecs.length} pesée(s)`, detail: `Par ${GX.email}.`, page: 'achats' }); },
+    });
+  }
+  ACT.gxImpPes = () => importerPesees();
+
   ACT.gxImpProd = () => importerMembres();
   ACT.gxImpParc = () => importerParcelles();
   const bouton = (act) => `<button class="btn" data-act="${act}" ${peutImporter() ? '' : 'disabled'}>Importer (Excel ou CSV)</button>`;
   const PP = PAGES.producteurs;
-  PAGES.producteurs = function () { return String(PP.apply(this, arguments)).replace('<button class="btn primary" data-act="newProd"', bouton('gxImpProd') + '<button class="btn primary" data-act="newProd"'); };
-  if (PAGES.parcelles) { const PA = PAGES.parcelles; PAGES.parcelles = function () { return String(PA.apply(this, arguments)).replace('<button class="btn primary" data-act="newParc"', bouton('gxImpParc') + '<button class="btn primary" data-act="newParc"'); }; }
+  const btnGmr = () => `<button class="btn" data-act="gxImpGmr" ${peutImporter() ? '' : 'disabled'}>Importer le GMR</button>`;
+  PAGES.producteurs = function () { return String(PP.apply(this, arguments)).replace('<button class="btn primary" data-act="newProd"', btnGmr() + bouton('gxImpProd') + '<button class="btn primary" data-act="newProd"'); };
+  if (PAGES.parcelles) { const PA = PAGES.parcelles; PAGES.parcelles = function () { return String(PA.apply(this, arguments)).replace('<button class="btn primary" data-act="newParc"', `<button class="btn" data-act="gxRisques" ${peutImporter() ? '' : 'disabled'}>Calculer les risques</button>` + btnGmr() + bouton('gxImpParc') + '<button class="btn primary" data-act="newParc"'); }; }
+  if (PAGES.achats) { const PH = PAGES.achats; PAGES.achats = function () { return String(PH.apply(this, arguments)).replace('<button class="btn primary" data-act="newAch"', `<button class="btn" data-act="gxImpPes" ${peutImporter() ? '' : 'disabled'}>Importer le registre des pesées</button>` + '<button class="btn primary" data-act="newAch"'); }; }
 
   /* pièces jointes d'un membre */
   const SORTES_MEMBRE = { accord: 'Accord d’adhésion', consentement: 'Consentement données', engagement: 'Engagement', carte: 'Carte du producteur', autre: 'Autre document' };
@@ -21730,6 +21883,90 @@ const SAS_IND = {
     const rec = { ...p, pieces }; if (['accord', 'consentement', 'engagement'].includes(sorte)) rec[sorte] = true;
     try { await GX.ecrireDoc('producteurs', rec); msg('Pièce(s) ajoutée(s) au membre ' + p.id + '.'); ACT.editProd({ dataset: { id: p.id } }); } catch (x) { msg('Enregistrement refusé : ' + x.message, true); }
   };
+
+  /* =================================================================
+     Lot 2 · documents physiques du contrat et du dossier administratif et juridique
+     ================================================================= */
+  async function ajouterPieces(col, rec, sorte, champ) {
+    const fs = await GX.choisir('.pdf,.jpg,.jpeg,.png,.webp,.doc,.docx,.xls,.xlsx', true); if (!fs.length) return null;
+    const pieces = (rec[champ || 'pieces'] || []).slice(); let ok = 0;
+    for (const f of fs) { try { const m = await GX.envoyer(col, rec.id, f); pieces.push({ ...m, sorte }); ok++; } catch (x) { msg(x.message || String(x), true); } }
+    if (!ok) return null;
+    const out = { ...rec, [champ || 'pieces']: pieces, maj: todayISO };
+    try { await GX.ecrireDoc(col, out); msg(ok + ' document(s) ajouté(s).'); return out; } catch (x) { msg('Enregistrement refusé : ' + x.message, true); return null; }
+  }
+  GX.ajouterPieces = ajouterPieces;
+  const btnAjout = (act, attrs) => `<button class="btn small" data-act="${act}" ${attrs || ''} ${canWrite() && S.mode === 'db' ? '' : 'disabled'}>Ajouter un fichier</button>`;
+  const selSorte = (id, sortes) => `<select class="inp" id="${id}">${Object.entries(sortes).map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select>`;
+
+  const SORTES_CONTRAT = { contrat: 'Contrat signé', avenant: 'Avenant', commande: 'Bon de commande', pv: 'PV de réception d’un jalon', facture: 'Facture signée', paiement: 'Preuve de paiement', courrier: 'Courrier', autre: 'Autre document' };
+  if (PAGES.contrat) {
+    const PC = PAGES.contrat;
+    PAGES.contrat = function () {
+      const h = PC.apply(this, arguments); if (/Module réservé/.test(h)) return h;
+      const c = (typeof ctrOf === 'function' && ctrOf()) || { id: 'CTR' };
+      return h + `<div class="section-title"><h2>Documents physiques du contrat</h2><span class="muted">scans du contrat signé, des avenants, des PV de jalon et des preuves de paiement</span></div>
+        <div class="card">${GX.listeHTML(c.pieces, SORTES_CONTRAT)}<div class="toolbar" style="margin-top:8px">${selSorte('gx-s-ctr', SORTES_CONTRAT)}${btnAjout('gxPieceCtr')}</div>
+        <p class="note">Le contrat signé est la pièce de référence : sans lui, aucun jalon ne devrait être facturé. Un document déposé ne peut plus être modifié ni supprimé.</p></div>`;
+    };
+    ACT.gxPieceCtr = async () => {
+      const c = (typeof ctrOf === 'function' && ctrOf()) || { id: 'CTR' };
+      const sorte = (document.getElementById('gx-s-ctr') || {}).value || 'autre';
+      const r = await ajouterPieces('contrat', c, sorte); if (r && sorte === 'contrat' && !r.signeScan) { r.signeScan = true; try { await GX.ecrireDoc('contrat', r); } catch (x) { } }
+    };
+  }
+
+  const NATURES = ['Statuts', 'Règlement intérieur', 'Charte', 'Engagement à respecter', 'Mesure à respecter', 'Changement de règle', 'Procès-verbal d’AG ou de CA', 'Autre'];
+  const SORTES_JUR = { original: 'Pièce signée ou officielle', copie: 'Copie', annexe: 'Annexe', autre: 'Autre' };
+  if (PAGES.admin) {
+    const PJ = PAGES.admin;
+    PAGES.admin = function () {
+      const h = PJ.apply(this, arguments); if (/Module réservé/.test(h)) return h;
+      const JR = {}; S.data.juridique.forEach(r => { if (r.code) JR[r.code] = r; });
+      const jur = (typeof GREF !== 'undefined' && GREF.jur) ? GREF.jur : [];
+      const regles = S.data.juridique.filter(r => r.type === 'regle').sort((a, b) => String(b.effet || '').localeCompare(String(a.effet || '')));
+      const manque = jur.filter(([code]) => (JR[code]?.statut === 'Présent et valide') && !(JR[code]?.pieces || []).length).length;
+      return h + `<div class="section-title"><h2>Pièces du dossier juridique</h2><span class="muted">${manque ? manque + ' pièce(s) déclarée(s) « présente » sans scan' : 'chaque pièce déclarée présente a son scan'}</span></div>
+        <div class="card"><table class="t"><thead><tr><th>Code</th><th>Pièce</th><th>Statut</th><th>Documents déposés</th><th></th></tr></thead><tbody>${jur.map(([code, piece]) => { const r = JR[code] || {};
+          return `<tr><td class="code"><b>${e_(code)}</b></td><td>${e_(piece)}</td><td>${e_(r.statut || 'Manquant')}${r.statut === 'Présent et valide' && !(r.pieces || []).length ? '<div class="note" style="color:var(--bad)">scan manquant</div>' : ''}</td><td>${GX.listeHTML(r.pieces)}</td><td>${btnAjout('gxPieceJur', `data-code="${e_(code)}"`)}</td></tr>`; }).join('')}</tbody></table></div>
+        <div class="section-title"><h2>Règles, chartes et engagements de la coopérative</h2><span class="muted">${regles.filter(r => r.etat === 'En vigueur').length} en vigueur</span><span class="sp"></span><button class="btn primary" data-act="gxNewRegle" ${canWrite() ? '' : 'disabled'}>+ Nouvelle règle ou charte</button></div>
+        ${regles.length ? `<div class="card"><table class="t"><thead><tr><th>Réf.</th><th>Titre</th><th>Nature</th><th>Version</th><th>Date d’effet</th><th>Adopté par</th><th>État</th><th>Documents</th></tr></thead><tbody>${regles.map(r => `<tr class="clk" tabindex="0" data-act="gxEditRegle" data-id="${e_(r.id)}"><td class="code">${e_(r.id)}</td><td>${e_(r.titre)}${r.remplace ? `<div class="note">remplace ${e_(r.remplace)}</div>` : ''}</td><td>${e_(r.nature)}</td><td>${e_(r.version || '')}</td><td>${r.effet ? dfr(r.effet) : '—'}</td><td>${e_(r.adoptePar || '')}</td><td>${chip(e_(r.etat || 'En projet'), r.etat === 'En vigueur' ? 'ok' : r.etat === 'Abrogé' ? '' : 'warn')}</td><td>${(r.pieces || []).length ? (r.pieces || []).length + ' fichier(s)' : '<span class="note" style="color:var(--bad)">aucun scan</span>'}</td></tr>`).join('')}</tbody></table></div>`
+          : '<div class="card"><p class="note">Aucune règle enregistrée. Enregistrez ici les statuts, le règlement intérieur, les chartes, les engagements et les mesures que les membres doivent respecter, avec chaque changement de règle et le document signé.</p></div>'}`;
+    };
+    ACT.gxPieceJur = async (el) => {
+      const code = el.dataset.code; const cur = S.data.juridique.find(r => r.code === code) || { id: code, code, statut: 'Manquant' };
+      await ajouterPieces('juridique', cur, 'original');
+    };
+    function regleForm(r) {
+      r = r || { etat: 'En projet' };
+      const autres = S.data.juridique.filter(x => x.type === 'regle' && x.id !== r.id);
+      return `<div class="form"><label class="wide">Titre<input class="inp" id="gr-t" value="${e_(r.titre || '')}" placeholder="Ex. Charte de non-recours au travail des enfants"></label>
+        <label>Nature${selH('gr-n', NATURES, r.nature || 'Charte')}</label><label>Version<input class="inp" id="gr-v" value="${e_(r.version || '')}" placeholder="V1.0"></label>
+        <label>Date d’effet<input class="inp" type="date" id="gr-d" value="${e_(r.effet || '')}"></label><label>Adopté par${selH('gr-a', ['Assemblée générale', 'Conseil d’administration', 'Direction', 'Comité de gestion'], r.adoptePar || 'Assemblée générale')}</label>
+        <label>État${selH('gr-e', ['En projet', 'En vigueur', 'Abrogé'], r.etat || 'En projet')}</label><label>Remplace${selH('gr-r', [['', '—']].concat(autres.map(x => [x.id, x.id + ' · ' + (x.titre || '')])), r.remplace || '')}</label>
+        <label class="wide">Ce que les membres doivent respecter<textarea class="inp" id="gr-c" rows="4">${e_(r.contenu || '')}</textarea></label>
+        <label class="wide">Communication aux membres (réunion, affichage, lecture en langue locale)<input class="inp" id="gr-com" value="${e_(r.communication || '')}"></label></div>
+        ${r.id ? `<div class="card" style="margin-top:10px"><h2 style="font-size:16px">Documents signés</h2>${GX.listeHTML(r.pieces, SORTES_JUR)}<div class="toolbar">${selSorte('gx-s-regle', SORTES_JUR)}${btnAjout('gxPieceRegle', `data-id="${e_(r.id)}"`)}</div></div>` : '<p class="note">Enregistrez la règle, puis rouvrez-la pour déposer le document signé.</p>'}
+        <p class="note">Une règle « En vigueur » sans document signé reste un point faible en audit. Quand une règle en remplace une autre, l’ancienne passe en « Abrogé ».</p>`;
+    }
+    ACT.gxNewRegle = () => { S.editing = null; drawer('Nouvelle règle, charte ou engagement', regleForm(), 'gxSaveRegle'); };
+    ACT.gxEditRegle = (el) => { const r = S.data.juridique.find(x => x.id === el.dataset.id); S.editing = r; drawer(r.id + ' · ' + (r.titre || ''), regleForm(r), 'gxSaveRegle'); };
+    ACT.gxSaveRegle = async () => {
+      const t = val('gr-t'); if (!t) return msg('Saisissez le titre de la règle.', true);
+      const ed = S.editing; const id = ed?.id || nextId(S.data.juridique.filter(x => x.type === 'regle'), 'REGL-', 4);
+      const r = { ...(ed || {}), id, type: 'regle', titre: t, nature: val('gr-n'), version: val('gr-v'), effet: val('gr-d'), adoptePar: val('gr-a'), etat: val('gr-e'), remplace: val('gr-r'), contenu: val('gr-c'), communication: val('gr-com'), maj: todayISO };
+      try {
+        await GX.ecrireDoc('juridique', r);
+        if (r.remplace && r.etat === 'En vigueur') { const old = S.data.juridique.find(x => x.id === r.remplace); if (old && old.etat !== 'Abrogé') await GX.ecrireDoc('juridique', { ...old, etat: 'Abrogé', abrogePar: id, maj: todayISO }); }
+        msg('Règle ' + id + ' enregistrée.'); closeDrawer();
+      } catch (x) { msg('Enregistrement refusé : ' + x.message, true); }
+    };
+    ACT.gxPieceRegle = async (el) => {
+      const r = S.data.juridique.find(x => x.id === el.dataset.id); if (!r) return;
+      const sorte = (document.getElementById('gx-s-regle') || {}).value || 'original';
+      const out = await ajouterPieces('juridique', r, sorte); if (out) { S.editing = out; drawer(out.id + ' · ' + (out.titre || ''), regleForm(out), 'gxSaveRegle'); }
+    };
+  }
 })();
 
 /* <<< MODULE SOCLE COMMUN GEC-CI <<< */

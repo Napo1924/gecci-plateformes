@@ -181,7 +181,7 @@ async function importer(p) { p.doc.querySelector('#gx-go').click(); for (let i =
   await importer(p);
   rows = await su(`select id, data from ra_docs where group_id=$1 and collection='parcelles' order by id`, [g]);
   const pa1 = rows.find(r => r.data.producteur === 'P1'), pa2 = rows.find(r => r.data.producteur === 'PR-CI-000001');
-  ok(pa1 && pa1.id === 'PAR-CI-P1-P01' && pa1.data.surface === 2.5 && pa1.data.lat === '5.812345' && pa1.data.risque === 'Faible', 'Parcelles : virgules décimales et « bas » compris (risque Faible)');
+  ok(pa1 && pa1.id === 'PAR-CI-P1-P01' && pa1.data.surface === 2.5 && pa1.data.lat === '5.812345' && pa1.data.risque === 'À vérifier' && pa1.data.risqueMotifs.some(m => /année de plantation inconnue/.test(m)), 'Parcelles : virgules décimales comprises ; risque « bas » déclaré relevé à « À vérifier » (année inconnue, lot 2)');
   ok(pa2 && pa2.data.statut === 'Exclue' && pa2.data.zoneProtegee === true, 'Parcelles : parcelle en aire protégée importée en « Exclue », rattachée par n° de carte');
   p.doc.querySelector('#gx-fin').click();
 
