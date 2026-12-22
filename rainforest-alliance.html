@@ -22416,6 +22416,213 @@ const SAS_IND = {
     };
   }
 
+  /* =================================================================
+     Lot 6 · travail des enfants et « évaluer et traiter » (exigences
+     5.1.1 à 5.1.8), procédure validée par l'administrateur, enquête
+     détaillée, Protocole de résolution et lien avec le SSRTE
+     ================================================================= */
+  if (PAGES.cas && ACT.saveCas && typeof casForm === 'function') {
+    if (typeof COLS !== 'undefined' && !COLS.includes('aa_systeme')) { COLS.push('aa_systeme'); if (!S.data.aa_systeme) S.data.aa_systeme = []; }
+    const SYS = () => (S.data.aa_systeme || []).find(x => x.id === 'SYSTEME') || { id: 'SYSTEME' };
+    const PROBLEMES = ['Travail des enfants', 'Travail forcé', 'Discrimination', 'Violence et harcèlement'];
+    const ELEMENTS = ['Mise en œuvre efficace des mesures d’atténuation', 'Formation efficace sur les sujets d’évaluer et traiter', 'Coopération efficace avec les acteurs externes', 'Suivi efficace du système', 'Collaboration interne efficace'];
+    const SORTES_AA = { procedure: 'Procédure signée', affiche: 'Photo de l’affichage', risques: 'Évaluation des risques', evaluation: 'Évaluation annuelle du système', sensib: 'Preuve de sensibilisation', autre: 'Autre document' };
+    const SORTES_CAS = { fiche: 'Fiche d’enquête', protection: 'Preuve de mise en sécurité', ecole: 'Preuve de scolarisation', naissance: 'Extrait de naissance (sans le nom dans le fichier)', suivi: 'Fiche de visite de suivi', autre: 'Autre document' };
+    const QUESTIONS_CAS = ['La situation met-elle en danger la vie de l’enfant ou de la personne ?', 'Le cas est-il systémique (plusieurs cas du même problème dans la coopérative) ?', 'La situation peut-elle causer des effets négatifs à vie (physiques ou psychologiques) ?', 'La direction ou un membre du personnel savait-il et a-t-il laissé faire ou approuvé ?'];
+    const DANGERS = ['Produits agrochimiques', 'Machette ou faucille', 'Port de charges lourdes', 'Abattage ou brûlage', 'Longues distances à pied', 'Travail de nuit'];
+    const ilYa = (iso, mois) => iso && iso >= addDays(todayISO, -Math.round(mois * 30.44));
+
+    // qualification d'un cas de travail des enfants selon les règles ivoiriennes reprises dans le manuel (âges : Code du travail 2015-532 ; travaux légers et dangereux : arrêtés du 2 juin 2017)
+    function qualifier(c) {
+      if (c.type !== 'Travail des enfants') return null;
+      const a = +c.age; if (!a && a !== 0) return { t: 'Âge à renseigner', k: 'warn' };
+      if (a >= 18) return { t: 'Adulte : hors champ du travail des enfants', k: '' };
+      if (c.dangereux || (c.dangers || []).length) return { t: 'Travail dangereux, interdit avant 18 ans', k: 'bad' };
+      if (a < 13) return { t: 'Travail des enfants : moins de 13 ans', k: 'bad' };
+      if (a < 16) {
+        const hj = +c.heuresJour || 0, hs = +c.heuresSemaine || 0, scol = c.periode !== 'Hors période scolaire';
+        const trop = scol ? (hj > 2 || hs > 10) : (hj > 4 || hs > 14);
+        if (!hj && !hs) return { t: '13 à 15 ans : heures à renseigner', k: 'warn' };
+        return trop ? { t: 'Travail des enfants : heures de travaux légers dépassées', k: 'bad' } : { t: 'Travaux légers possibles (liste à confirmer, AC-08)', k: 'warn' };
+      }
+      return { t: '16 ou 17 ans : autorisé seulement si non dangereux', k: 'info' };
+    }
+    GX.casQualifier = qualifier;
+    function etapesCas(c) {
+      const d0 = c.date || todayISO;
+      const L = [
+        { k: 'transmis', n: 1, nom: 'Cas transmis au comité de réclamation et au comité genre', ech: addDays(d0, 2) },
+        { k: 'protege', n: 2, nom: 'Mise en sécurité immédiate', ech: addDays(d0, 2) },
+        { k: 'graviteLe', n: 3, nom: 'Test de gravité (4 questions)', ech: addDays(d0, 28) },
+        { k: 'corrigeLe', n: 4, nom: 'Corrections et plan d’actions correctives', ech: addDays(d0, 84) },
+        { k: 'actionsLe', n: 5, nom: 'Actions correctives sur les causes', ech: addDays(d0, 364) },
+        { k: 'visite1', n: 6, nom: 'Suivi : visite n° 1', ech: null }, { k: 'visite2', n: 6, nom: 'Suivi : visite n° 2', ech: null }];
+      return L.map(e => { const fait = c[e.k] || ''; const retard = e.ech && (fait ? fait > e.ech : todayISO > e.ech); return { ...e, fait, retard, etat: fait ? (retard ? 'Fait hors délai' : 'Fait') : (retard ? 'En retard' : 'À faire') }; });
+    }
+    GX.casEtapes = etapesCas;
+    const graveCas = (c) => (c.questions || []).includes('oui');
+    const valide = (s) => !!(s.validation && s.validation.mot === 'Validée' && (s.validation.version || '') === (s.version || ''));
+
+    function conformite(s) {
+      const cas = S.data.cas || []; const ouverts = cas.filter(c => c.statut !== 'Clos');
+      const retards = ouverts.filter(c => etapesCas(c).some(e => e.retard));
+      const evalOk = (s.evaluation || []).length === ELEMENTS.length && (s.evaluation || []).every(x => x) && ilYa(s.evalLe, 12);
+      return [
+        { n: '5.1.1', t: 'Engagement : responsable nommé, sensibilisation annuelle, affichage permanent', ok: !!(s.responsable && ilYa(s.sensibLe, 12) && s.affichageLe), manque: [!s.responsable ? 'responsable ou comité' : '', !ilYa(s.sensibLe, 12) ? 'sensibilisation de moins d’un an' : '', !s.affichageLe ? 'affichage' : ''] },
+        { n: '5.1.2', t: 'Mesures d’atténuation dans le plan de gestion', ok: !!(s.mesures || '').trim(), manque: [!(s.mesures || '').trim() ? 'mesures d’atténuation' : ''] },
+        { n: '5.1.3', t: 'Suivi des risques, ajusté au niveau de risque', ok: !!(s.suivi || '').trim(), manque: [!(s.suivi || '').trim() ? 'description du suivi' : ''] },
+        { n: '5.1.4', t: 'Résolution selon le Protocole, procédure validée', ok: valide(s) && !retards.length, manque: [!valide(s) ? 'procédure validée par l’administrateur (version en cours)' : '', retards.length ? retards.length + ' cas en retard sur le Protocole' : ''] },
+        { n: '5.1.5', t: 'Évaluation des risques (au moins tous les 3 ans)', ok: !!(ilYa(s.risqueLe, 36) && PROBLEMES.every(p => (s.risques || {})[p])), manque: [!ilYa(s.risqueLe, 36) ? 'évaluation de moins de 3 ans' : '', !PROBLEMES.every(p => (s.risques || {})[p]) ? 'niveau de risque des 4 problèmes' : ''] },
+        { n: '5.1.6', t: 'Formation ou sensibilisation de tous les membres', ok: !!(ilYa(s.formationLe, 12) && +s.couverture >= 100), manque: [!ilYa(s.formationLe, 12) ? 'formation de moins d’un an' : '', !(+s.couverture >= 100) ? 'tous les membres couverts' : ''] },
+        { n: '5.1.7', t: 'Mesures pour que les enfants aillent à l’école', ok: !!(s.ecole || '').trim(), manque: [!(s.ecole || '').trim() ? 'mesures de scolarisation' : ''] },
+        { n: '5.1.8', t: 'Évaluation annuelle du système sur 5 éléments', ok: !!evalOk, manque: [!evalOk ? 'évaluation des 5 éléments de moins d’un an' : ''] },
+      ].map(x => ({ ...x, manque: x.manque.filter(Boolean) }));
+    }
+    GX.aaConformite = conformite;
+
+    // page : système, procédure validée, étapes des cas ouverts
+    const PC0 = PAGES.cas;
+    PAGES.cas = function (d) {
+      const h = String(PC0.apply(this, arguments)); if (/Module réservé/.test(h)) return h;
+      const s = SYS(); const cf = conformite(s); const v = s.validation;
+      const proc = `<div class="card"><h2>Procédure « évaluer et traiter » <span class="sub">PR-SOC-RA-01 · ${s.version ? 'version ' + e_(s.version) : 'version non indiquée'}</span></h2>
+        ${valide(s) ? `<p>${chip('Procédure validée', 'ok')} par ${e_(v.par)} le ${dfr(String(v.le).slice(0, 10))}</p>` : s.soumisLe ? `<p>${chip('En attente de validation par l’administrateur', 'warn')}</p>` : `<p>${chip('Procédure non validée', 'bad')}</p>`}
+        <ol class="read" style="margin:0 0 8px;padding-left:20px">${(REF.cycle || []).map(x => `<li>${esc(x)}</li>`).join('')}</ol>
+        ${GX.listeHTML((s.pieces || []).filter(p => p.sorte === 'procedure' || p.sorte === 'affiche'), SORTES_AA)}
+        <div class="toolbar" style="margin-top:8px">${GX.role === 'admin' ? `<button class="btn primary" data-act="gxAaValider" ${(s.pieces || []).some(p => p.sorte === 'procedure') && !valide(s) ? '' : 'disabled'}>Valider la procédure</button>` : `<button class="btn" data-act="gxAaSoumettre" ${canWrite() && (s.pieces || []).some(p => p.sorte === 'procedure') && !valide(s) && !s.soumisLe ? '' : 'disabled'}>Soumettre pour validation</button>`}</div>
+        <p class="note">La procédure signée se dépose dans « Système évaluer et traiter ». Seul l’administrateur la valide ; une nouvelle version demande une nouvelle validation.</p></div>`;
+      const sys = `<div class="card"><h2>Système évaluer et traiter <span class="sub">exigences 5.1.1 à 5.1.8 · ${cf.filter(x => x.ok).length} sur 8 en place</span></h2>
+        <table class="gx-t"><tbody>${cf.map(x => `<tr><td class="code">${x.n}</td><td>${e_(x.t)}</td><td>${x.ok ? chip('En place', 'ok') : chip('Manque : ' + x.manque.join(', '), 'bad')}</td></tr>`).join('')}</tbody></table>
+        <p class="note">Responsable : ${e_(s.responsable || 'non désigné')}${s.risques ? ' · risques : ' + PROBLEMES.map(p => p + ' ' + e_((s.risques || {})[p] || '?')).join(', ') : ''}</p>
+        <button class="btn small" data-act="gxAaSysteme" ${canWrite() ? '' : 'disabled'}>Mettre à jour le système</button></div>`;
+      const ouverts = (S.data.cas || []).filter(c => c.statut !== 'Clos').map(c => ({ c, e: etapesCas(c).find(x => !x.fait) })).filter(x => x.e);
+      const etp = `<div class="card"><h2>Protocole de résolution des cas ouverts <span class="sub">Annexe sociale v1.3 · ${ouverts.filter(x => etapesCas(x.c).some(e => e.retard)).length} en retard</span></h2>${ouverts.length ? `<table class="gx-t"><thead><tr><th>Cas</th><th>Qualification</th><th>Étape en cours</th><th>Échéance</th><th>État</th></tr></thead><tbody>${ouverts.map(({ c, e }) => { const q = qualifier(c); return `<tr class="clk" tabindex="0" data-act="editCas" data-id="${e_(c.id)}"><td class="code">${e_(c.id)}</td><td>${q ? chip(e_(q.t), q.k) : e_(c.type)}${graveCas(c) ? ' ' + chip('Grave', 'bad') : ''}</td><td>${e_(e.nom)}</td><td>${e.ech ? dfr(e.ech) : 'tout au long'}</td><td>${chip(e.etat, e.retard ? 'bad' : 'info')}</td></tr>`; }).join('')}</tbody></table>` : '<p class="note">Aucun cas ouvert.</p>'}</div>`;
+      const i0 = h.indexOf('<div class="card read" style="border-left:4px solid var(--bad)">');
+      return i0 > 0 ? h.slice(0, i0) + proc + sys + etp + h.slice(i0) : h + proc + sys + etp;
+    };
+
+    ACT.gxAaSysteme = () => {
+      const s = SYS(); S.editing = { gxAa: true };
+      const dt = (id, v) => `<input class="inp" type="date" id="${id}" value="${e_(v || '')}">`;
+      drawer('Système évaluer et traiter', `<div class="form">
+        <label class="wide">Responsable ou comité (5.1.1)<input class="inp" id="gx-aa-resp" value="${e_(s.responsable || '')}" placeholder="noms et fonctions"></label>
+        <label>Version de la procédure<input class="inp" id="gx-aa-version" value="${e_(s.version || '')}" placeholder="ex. v2 du 15/12/2026"></label>
+        <label>Dernière sensibilisation de la direction et du personnel<input class="inp" type="date" id="gx-aa-sensib" value="${e_(s.sensibLe || '')}"></label>
+        <label>Affichage « pas de travail des enfants… » en place depuis${dt('gx-aa-affiche', s.affichageLe)}</label>
+        <label class="wide">Mesures d’atténuation inscrites au plan de gestion (5.1.2)<textarea class="inp" id="gx-aa-mesures" rows="3">${e_(s.mesures || '')}</textarea></label>
+        <label class="wide">Suivi : qui suit quoi, à quelle fréquence, selon le risque (5.1.3)<textarea class="inp" id="gx-aa-suivi" rows="3">${e_(s.suivi || '')}</textarea></label>
+        <label>Évaluation des risques faite le (5.1.5)${dt('gx-aa-risqueLe', s.risqueLe)}</label><span></span>
+        ${PROBLEMES.map((p, i) => `<label>Risque : ${e_(p)}${selH('gx-aa-r' + i, ['', 'Faible', 'Moyen', 'Élevé'], (s.risques || {})[p] || '')}</label>`).join('')}
+        <label>Formation de tous les membres, dernière campagne (5.1.6)${dt('gx-aa-form', s.formationLe)}</label><label>Part des membres couverts (%)<input class="inp" type="number" min="0" max="100" id="gx-aa-couv" value="${e_(s.couverture ?? '')}"></label>
+        <label class="wide">Mesures pour la scolarisation des enfants (5.1.7)<textarea class="inp" id="gx-aa-ecole" rows="2">${e_(s.ecole || '')}</textarea></label>
+        <label>Évaluation annuelle du système faite le (5.1.8)${dt('gx-aa-evalLe', s.evalLe)}</label><span></span>
+        ${ELEMENTS.map((x, i) => `<label class="wide">${e_(x)}${selH('gx-aa-e' + i, ['', 'Efficace', 'À améliorer', 'Insuffisant'], (s.evaluation || [])[i] || '')}</label>`).join('')}</div>
+        <div class="card"><h2>Documents du système</h2>${GX.listeHTML(s.pieces, SORTES_AA)}<div class="toolbar" style="margin-top:8px">${selSorte('gx-s-aa', SORTES_AA)}<button class="btn small" data-act="gxAaPiece" ${canWrite() && S.mode === 'db' ? '' : 'disabled'}>Ajouter un fichier</button></div></div>`, 'gxAaSave');
+    };
+    const lireSys = () => {
+      const s = SYS(); const risques = {}; PROBLEMES.forEach((p, i) => { const v = val('gx-aa-r' + i); if (v) risques[p] = v; });
+      const version = val('gx-aa-version');
+      const o = { ...s, responsable: val('gx-aa-resp'), version, sensibLe: val('gx-aa-sensib'), affichageLe: val('gx-aa-affiche'), mesures: val('gx-aa-mesures'), suivi: val('gx-aa-suivi'), risqueLe: val('gx-aa-risqueLe'), risques,
+        formationLe: val('gx-aa-form'), couverture: val('gx-aa-couv') === '' ? '' : +val('gx-aa-couv'), ecole: val('gx-aa-ecole'), evalLe: val('gx-aa-evalLe'), evaluation: ELEMENTS.map((x, i) => val('gx-aa-e' + i)), maj: todayISO };
+      if (s.version && version !== s.version && s.soumisLe) delete o.soumisLe;
+      return o;
+    };
+    ACT.gxAaSave = async () => { try { await GX.ecrireDoc('aa_systeme', lireSys()); msg('Système « évaluer et traiter » enregistré.'); closeDrawer(); } catch (x) { msg('Enregistrement refusé : ' + x.message, true); } };
+    ACT.gxAaPiece = async () => {
+      const sorte = (document.getElementById('gx-s-aa') || {}).value || 'autre';
+      const base = lireSys(); const r = await ajouterPieces('aa_systeme', base, sorte); if (r) ACT.gxAaSysteme();
+    };
+    ACT.gxAaSoumettre = async () => {
+      const s = SYS(); try { await GX.ecrireDoc('aa_systeme', { ...s, soumisLe: new Date().toISOString(), soumisPar: GX.email, maj: todayISO }); } catch (x) { return msg('Enregistrement refusé : ' + x.message, true); }
+      GX.notifier({ type: 'procedure', titre: 'Procédure « évaluer et traiter » à valider', detail: `${s.version ? 'Version ' + s.version + '. ' : ''}La procédure signée est déposée dans le module « Évaluer et traiter ».`, page: 'cas', ref: 'SYSTEME' });
+      msg('Procédure soumise à l’administrateur.'); render();
+    };
+    ACT.gxAaValider = async () => {
+      if (GX.role !== 'admin') return msg('Seul l’administrateur valide la procédure.', true);
+      const s = SYS(); try { await GX.ecrireDoc('aa_systeme', { ...s, validation: { mot: 'Validée', par: GX.email, le: new Date().toISOString(), version: s.version || '' }, maj: todayISO }); msg('Procédure validée.'); render(); } catch (x) { msg('Enregistrement refusé : ' + x.message, true); }
+    };
+    GX.ouvrirRef.cas = (id) => { if (id === 'SYSTEME') return ACT.gxAaSysteme(); const c = (S.data.cas || []).find(x => x.id === id); if (c) ACT.editCas({ dataset: { id } }); };
+
+    // fiche de cas : enquête détaillée, qualification, Protocole, lien SSRTE, documents
+    const CF0 = casForm;
+    casForm = function (c) {
+      let h = CF0(c); c = c || {};
+      const dt = (id, v) => `<input class="inp" type="date" id="${id}" value="${e_(v || '')}">`;
+      const tx = (id, v, ph) => `<textarea class="inp" id="${id}" rows="2" placeholder="${e_(ph || '')}">${e_(v || '')}</textarea>`;
+      const q = c.id ? qualifier(c) : null;
+      const menIds = (S.data.clmrs_menages || []).filter(m => c.producteur && m.producteur === c.producteur).map(m => m.id);
+      const vis = (S.data.clmrs_visites || []).filter(v => v.id === c.visiteSsrte || (menIds.length ? menIds.includes(v.menage) : v.teIdentifie)).slice(0, 200);
+      const su = (S.data.clmrs_suivi || []).find(x => x.cas === c.id);
+      const enquete = `<div class="card"><h2>Enquête détaillée <span class="sub">jamais le nom de l’enfant</span></h2>${q ? `<p>${chip(e_(q.t), q.k)}</p>` : ''}<div class="form">
+        <label>Source de l’identification${selH('gx-ca-source', ['', 'Visite SSRTE', 'Réclamation', 'Inspection interne', 'Audit', 'Sensibilisation', 'Autre'], c.source || '')}</label>
+        <label>Visite SSRTE liée<select class="inp" id="gx-ca-visite"><option value="">—</option>${vis.map(v => `<option value="${e_(v.id)}" ${c.visiteSsrte === v.id ? 'selected' : ''}>${e_(v.id)} · ${dfr(v.date)} · ménage ${e_(v.menage)}</option>`).join('')}</select></label>
+        <label>Lien avec le chef de ménage${selH('gx-ca-lien', ['', 'Enfant du ménage', 'Enfant confié', 'Autre parent', 'Sans lien de parenté', 'Travailleur'], c.lien || '')}</label>
+        <label>Période${selH('gx-ca-periode', ['Période scolaire', 'Hors période scolaire'], c.periode || 'Période scolaire')}</label>
+        <label>Heures par jour<input class="inp" type="number" min="0" max="24" id="gx-ca-hj" value="${e_(c.heuresJour ?? '')}"></label><label>Heures par semaine<input class="inp" type="number" min="0" max="120" id="gx-ca-hs" value="${e_(c.heuresSemaine ?? '')}"></label>
+        <div class="wide"><b>Dangers observés</b><div class="gx-row">${DANGERS.map((x, i) => `<label class="chk"><input type="checkbox" class="gx-ca-dg" value="${e_(x)}" ${(c.dangers || []).includes(x) ? 'checked' : ''}> ${e_(x)}</label>`).join('')}</div></div>
+        <label class="chk"><input type="checkbox" id="gx-ca-blesse" ${c.blessure ? 'checked' : ''}> Blessure ou atteinte à la santé constatée</label><label class="chk"><input type="checkbox" id="gx-ca-naiss" ${c.extrait ? 'checked' : ''}> L’enfant a un extrait de naissance</label>
+        <label>Classe ou niveau scolaire<input class="inp" id="gx-ca-classe" value="${e_(c.classe || '')}" placeholder="ex. CE2, non scolarisé"></label><label>Raison de la non-scolarisation<input class="inp" id="gx-ca-raison" value="${e_(c.raison || '')}"></label>
+        <label class="wide">Causes profondes (pauvreté, manque de main-d’œuvre, école éloignée…)${tx('gx-ca-causes', c.causes)}</label></div></div>`;
+      const proto = `<div class="card"><h2>Protocole de résolution <span class="sub">exigence 5.1.4 · Annexe sociale v1.3</span></h2>
+        ${c.id ? `<table class="gx-t"><thead><tr><th>Étape</th><th>Échéance</th><th>Fait le</th><th>État</th></tr></thead><tbody>${etapesCas(c).map(e => `<tr><td>${e.n}. ${e_(e.nom)}</td><td>${e.ech ? dfr(e.ech) : 'tout au long'}</td><td>${e.fait ? dfr(e.fait) : '—'}</td><td>${chip(e.etat, e.etat === 'Fait' ? 'ok' : e.etat === 'À faire' ? 'info' : 'bad')}</td></tr>`).join('')}</tbody></table>` : ''}
+        <div class="form"><label>1. Transmis aux comités le (48 h)${dt('gx-ca-transmis', c.transmis)}</label><label>2. Mis en sécurité le (48 h)${dt('gx-ca-protege', c.protege)}</label>
+        <label class="wide">Mesures de mise en sécurité${tx('gx-ca-mesures', c.mesures, 'ex. retrait immédiat du travail dangereux, soins')}</label></div>
+        ${QUESTIONS_CAS.map((x, i) => `<div class="gx-row" style="margin:4px 0"><span style="flex:1">${i + 1}. ${e_(x)}</span>${selH('gx-ca-q' + i, ['', 'non', 'oui'], (c.questions || [])[i] || '')}</div>`).join('')}
+        <div class="form"><label>3. Test de gravité fait le (4 semaines)${dt('gx-ca-graviteLe', c.graviteLe)}</label><label>4. Corrections faites le (12 semaines)${dt('gx-ca-corrigeLe', c.corrigeLe)}</label>
+        <label>5. Actions correctives terminées le (52 semaines)${dt('gx-ca-actionsLe', c.actionsLe)}</label><label class="wide">Actions correctives sur les causes${tx('gx-ca-actions', c.actions)}</label></div></div>`;
+      const ssrte = c.id && c.type === 'Travail des enfants' ? `<div class="card"><h2>Suivi SSRTE</h2>${su ? `<p class="note">Voie d’orientation : ${e_(su.voie || '—')} · sensibilisation du ménage : ${su.sensibDate ? dfr(su.sensibDate) : 'à faire'} · soutien : ${su.soutienDate ? dfr(su.soutienDate) + ' (' + e_(su.soutien || '') + ')' : 'à faire'}</p>` : '<p class="note">Aucun suivi SSRTE enregistré pour ce cas.</p>'}${ACT.sasCas ? `<button class="btn small" data-act="gxCasVersSsrte" data-id="${e_(c.id)}">Ouvrir le suivi SSRTE du cas</button>` : ''}</div>` : '';
+      const docs = c.id ? `<div class="card"><h2>Documents</h2>${GX.listeHTML(c.pieces, SORTES_CAS)}<div class="toolbar" style="margin-top:8px">${selSorte('gx-s-cas', SORTES_CAS)}<button class="btn small" data-act="gxCasPiece" ${canWrite() && S.mode === 'db' ? '' : 'disabled'}>Ajouter un fichier</button></div><p class="note">Ne mettez jamais le nom de l’enfant dans le nom du fichier.</p></div>` : '';
+      return h.replace(/<p class="note" style="color:var\(--bad\)">Ne saisissez jamais/, () => enquete + proto + ssrte + docs + '<p class="note" style="color:var(--bad)">Ne saisissez jamais');
+    };
+    ACT.gxCasVersSsrte = (el) => { closeDrawer(); if (PAGES.ssrtecas) go('ssrtecas'); setTimeout(() => { try { ACT.sasCas({ dataset: { id: el.dataset.id } }); } catch (x) { } }, 50); };
+
+    ACT.saveCas = async () => {
+      const ed = S.editing; const st = val('k-st'); const v1 = val('k-v1'), v2 = val('k-v2'); const date = val('k-date') || todayISO;
+      if (!val('k-vil')) return toast('Indiquez le village.', true);
+      if (/^[A-ZÉÈ][a-zéèëïô]+\s+[A-ZÉÈ][a-zéèëïô]+/.test(val('k-tache')) || /^[A-ZÉÈ][a-zéèëïô]+\s+[A-ZÉÈ]/.test(val('k-plan'))) toast('Rappel : ne saisissez jamais le nom de l’enfant.', true);
+      if (st === 'Clos' && !(v1 && v2)) return toast('Clôture refusée : au moins deux visites de suivi sont exigées (PR-SOC-RA-01, étape 6).', true);
+      if (st !== 'Identifié' && !val('k-plan')) return toast('Saisissez le plan de remédiation.', true);
+      const questions = [0, 1, 2, 3].map(i => val('gx-ca-q' + i));
+      if (val('gx-ca-graviteLe') && questions.some(x => !x)) return toast('Répondez aux 4 questions du test de gravité.', true);
+      const c = { ...(ed || {}), id: ed?.id || nextId(S.data.cas, 'CAS-' + yearOf(date) + '-', 4), date, type: val('k-type'), village: val('k-vil'), producteur: val('k-prod'), age: +val('k-age') || '', sexe: val('k-sexe'), tache: val('k-tache'), dangereux: chk('k-dang'), scolarise: chk('k-scol'), plan: val('k-plan'), visite1: v1, visite2: v2, statut: st, signale: chk('k-sig'),
+        source: val('gx-ca-source'), visiteSsrte: val('gx-ca-visite'), lien: val('gx-ca-lien'), periode: val('gx-ca-periode'), heuresJour: val('gx-ca-hj') === '' ? '' : +val('gx-ca-hj'), heuresSemaine: val('gx-ca-hs') === '' ? '' : +val('gx-ca-hs'),
+        dangers: [...document.querySelectorAll('.gx-ca-dg:checked')].map(x => x.value), blessure: chk('gx-ca-blesse'), extrait: chk('gx-ca-naiss'), classe: val('gx-ca-classe'), raison: val('gx-ca-raison'), causes: val('gx-ca-causes'),
+        transmis: val('gx-ca-transmis'), protege: val('gx-ca-protege'), mesures: val('gx-ca-mesures'), questions, graviteLe: val('gx-ca-graviteLe'), corrigeLe: val('gx-ca-corrigeLe'), actionsLe: val('gx-ca-actionsLe'), actions: val('gx-ca-actions'), maj: todayISO };
+      if (c.dangers.length && c.age && c.age < 18) c.dangereux = true;
+      if (st === 'Clos') { const m = [!c.transmis ? 'transmission aux comités' : '', !c.protege ? 'mise en sécurité' : '', !c.graviteLe ? 'test de gravité' : '', !c.corrigeLe ? 'corrections' : '', graveCas(c) && !(c.actionsLe && c.actions) ? 'actions correctives (cas grave)' : ''].filter(Boolean); if (m.length) return toast('Clôture refusée, il manque : ' + m.join(', ') + ' (Protocole de résolution).', true); }
+      const nouveau = !ed; const devientGrave = graveCas(c) && !(ed && graveCas(ed));
+      if (await put('cas', c)) {
+        toast('Cas ' + c.id + ' enregistré.' + (c.dangereux && !c.signale && c.age && c.age < 18 ? ' Si l’enfant est en danger immédiat, signalez-le sans délai aux autorités.' : '')); closeDrawer();
+        if (GX.role !== 'admin' && (nouveau || devientGrave)) GX.notifier({ type: 'cas', titre: `Cas ${c.id} : ${devientGrave ? 'cas grave' : 'nouveau cas'} (${c.type})`, detail: `${c.village}${c.age ? ' · ' + c.age + ' ans' : ''}. Protocole : transmission et mise en sécurité sous 48 h, test de gravité sous 4 semaines.`, page: 'cas', ref: c.id });
+      }
+    };
+    ACT.gxCasPiece = async () => {
+      const ed = S.editing; if (!ed || !ed.id) return;
+      const cur = (S.data.cas || []).find(x => x.id === ed.id) || ed;
+      const sorte = (document.getElementById('gx-s-cas') || {}).value || 'autre';
+      const r = await ajouterPieces('cas', cur, sorte); if (r) ACT.editCas({ dataset: { id: r.id } });
+    };
+
+    // SSRTE : une visite qui trouve du travail des enfants ouvre la fiche de cas pré-remplie
+    if (ACT.sasVis) {
+      const SV0 = ACT.sasVis;
+      ACT.sasVis = function (el) {
+        SV0.apply(this, arguments);
+        const v = el && el.dataset && el.dataset.id ? (S.data.clmrs_visites || []).find(x => x.id === el.dataset.id) : null;
+        if (!v || !v.teIdentifie || !S.drawer) return;
+        const deja = (S.data.cas || []).find(c => c.visiteSsrte === v.id);
+        const bloc = `<div class="card"><h2>Évaluer et traiter</h2>${deja ? `<p>Cas ouvert : <b>${e_(deja.id)}</b> (${e_(deja.statut)})</p>` : `<p class="note">Travail des enfants identifié pendant cette visite : ouvrez la fiche de cas, qui porte le Protocole de résolution.</p><button class="btn primary" data-act="gxCasDepuisVisite" data-id="${e_(v.id)}" ${canWrite() ? '' : 'disabled'}>Ouvrir un cas « évaluer et traiter »</button>`}</div>`;
+        S.drawer = S.drawer.replace('</div><footer>', bloc + '</div><footer>'); render();
+      };
+      ACT.gxCasDepuisVisite = (el) => {
+        const v = (S.data.clmrs_visites || []).find(x => x.id === el.dataset.id); if (!v) return;
+        const m = (S.data.clmrs_menages || []).find(x => x.id === v.menage) || {};
+        S.editing = null; if (PAGES.cas) go('cas');
+        drawer('Nouveau cas « évaluer et traiter »', casForm({ date: v.date || todayISO, type: 'Travail des enfants', statut: 'Identifié', dangereux: true, scolarise: true, village: m.village || '', producteur: m.producteur || '', source: 'Visite SSRTE', visiteSsrte: v.id }), 'saveCas');
+      };
+    }
+  }
+
 })();
 
 /* <<< MODULE SOCLE COMMUN GEC-CI <<< */
