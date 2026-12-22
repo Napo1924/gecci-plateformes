@@ -52,3 +52,7 @@ fakesupa.js remplace le client Supabase : chaque requête est exécutée dans la
 ## Lot 10c — Fairtrade cacao
 
 `node test_lot10c.js` (base `t` avec la migration 20261222280000) : règles du lot 3 étendues aux preuves des critères FLOCERT (`ft_preuves` : « Validée GEC-CI », validation et réouverture réservées à l’administrateur, refus de la base), statut retiré de la liste, dépôt des fichiers par preuve attendue, contrôle automatique, soumission dans l’ordre du chapitre, notification, validation par l’administrateur, maîtrise des documents et page des politiques du cacao (contexte ivoirien et règlement européen seulement) sur Fairtrade, Rainforest Alliance inchangé. 18 contrôles.
+
+## Lot 11 — RSPO (norme ISH 2024) et Hévéa (loi n° 2017-540, Conseil Hévéa-Palmier à huile-Coco)
+
+`node test_lot11.js` (base `t` avec la migration 20261222290000) : « Conforme » des indicateurs ISH (`gap`) et des exigences hévéa (`exig`) et vérification des textes (`politiques`) réservés à l’administrateur (refus de la base), registre du travail des enfants (`cas`) rangé dans le module Réclamations, fiche de preuve par indicateur ou exigence (documents, soumission, notification, validation), qualification des cas (moins de 18 ans, aide familiale permise sous les conditions ISH 3.2 jalon B, travail dangereux), suivi obligatoire, échantillon de l’audit interne ISH B1.1 (√y × 2,5 × 1,5 ou × 2) tiré en priorité sur les membres à risque (`plan_audit`), page des règles de la filière hévéa avec sources et fiabilité, veille réglementaire. 23 contrôles.
