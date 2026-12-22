@@ -21606,6 +21606,22 @@ const SAS_IND = {
      ================================================================= */
   if (typeof PAGES === 'undefined' || !PAGES.producteurs || typeof ACT === 'undefined') return;
   const peutImporter = () => canWrite() && (S.mode !== 'db' || GX.role === 'admin' || GX.role === 'editeur');
+  const bouton = (act) => `<button class="btn" data-act="${act}" ${peutImporter() ? '' : 'disabled'}>Importer (Excel ou CSV)</button>`;
+  const RANG = { 'Non analysé': 0, 'Faible': 1, 'À vérifier': 2, 'Élevé': 3 };
+  async function ajouterPieces(col, rec, sorte, champ) {
+    const fs = await GX.choisir('.pdf,.jpg,.jpeg,.png,.webp,.doc,.docx,.xls,.xlsx', true); if (!fs.length) return null;
+    const pieces = (rec[champ || 'pieces'] || []).slice(); let ok = 0;
+    for (const f of fs) { try { const m = await GX.envoyer(col, rec.id, f); pieces.push({ ...m, sorte }); ok++; } catch (x) { msg(x.message || String(x), true); } }
+    if (!ok) return null;
+    const out = { ...rec, [champ || 'pieces']: pieces, maj: todayISO };
+    try { await GX.ecrireDoc(col, out); msg(ok + ' document(s) ajouté(s).'); return out; } catch (x) { msg('Enregistrement refusé : ' + x.message, true); return null; }
+  }
+  GX.ajouterPieces = ajouterPieces;
+  const btnAjout = (act, attrs) => `<button class="btn small" data-act="${act}" ${attrs || ''} ${canWrite() && S.mode === 'db' ? '' : 'disabled'}>Ajouter un fichier</button>`;
+  const selSorte = (id, sortes) => `<select class="inp" id="${id}">${Object.entries(sortes).map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select>`;
+
+  /* ---------------- lots 1 et 2 propres à Rainforest Alliance et Fairtrade (registres cacao) ---------------- */
+  if (F === 'ra') {
   const CH_MEMBRES = [
     { k: 'id', l: 'Code membre', aide: 'Si le code existe déjà, la fiche est mise à jour', syn_col: ['code', 'code producteur', 'code membre', 'id producteur', 'matricule'] },
     { k: 'nom', l: 'Nom', requis: true, syn_col: ['nom', 'nom du producteur', 'nom producteur', 'last name'] },
@@ -21709,7 +21725,6 @@ const SAS_IND = {
     if ((o.lat === '' || o.lat == null) !== (o.lon === '' || o.lon == null)) throw new Error('latitude et longitude vont ensemble');
     if (o.lat !== '' && o.lat != null && (+o.lat < 4 || +o.lat > 11 || +o.lon > -2 || +o.lon < -9)) throw new Error('coordonnées hors de Côte d’Ivoire (latitude positive, longitude négative)');
   }
-  const RANG = { 'Non analysé': 0, 'Faible': 1, 'À vérifier': 2, 'Élevé': 3 };
   // Règles GEC-CI (repères : RA 2020 v1.4, exigence 6.1.1, date limite du 1er janvier 2014 ; règlement européen EUDR, 31 décembre 2020 ; exigence 1.2.10 pour le polygone).
   function risqueCalcule(pa) {
     const m = []; let n = 'Faible';
@@ -21858,7 +21873,6 @@ const SAS_IND = {
 
   ACT.gxImpProd = () => importerMembres();
   ACT.gxImpParc = () => importerParcelles();
-  const bouton = (act) => `<button class="btn" data-act="${act}" ${peutImporter() ? '' : 'disabled'}>Importer (Excel ou CSV)</button>`;
   const PP = PAGES.producteurs;
   const btnGmr = () => `<button class="btn" data-act="gxImpGmr" ${peutImporter() ? '' : 'disabled'}>Importer le GMR</button>`;
   PAGES.producteurs = function () { return String(PP.apply(this, arguments)).replace('<button class="btn primary" data-act="newProd"', btnGmr() + bouton('gxImpProd') + '<button class="btn primary" data-act="newProd"'); };
@@ -21893,17 +21907,6 @@ const SAS_IND = {
   /* =================================================================
      Lot 2 · documents physiques du contrat et du dossier administratif et juridique
      ================================================================= */
-  async function ajouterPieces(col, rec, sorte, champ) {
-    const fs = await GX.choisir('.pdf,.jpg,.jpeg,.png,.webp,.doc,.docx,.xls,.xlsx', true); if (!fs.length) return null;
-    const pieces = (rec[champ || 'pieces'] || []).slice(); let ok = 0;
-    for (const f of fs) { try { const m = await GX.envoyer(col, rec.id, f); pieces.push({ ...m, sorte }); ok++; } catch (x) { msg(x.message || String(x), true); } }
-    if (!ok) return null;
-    const out = { ...rec, [champ || 'pieces']: pieces, maj: todayISO };
-    try { await GX.ecrireDoc(col, out); msg(ok + ' document(s) ajouté(s).'); return out; } catch (x) { msg('Enregistrement refusé : ' + x.message, true); return null; }
-  }
-  GX.ajouterPieces = ajouterPieces;
-  const btnAjout = (act, attrs) => `<button class="btn small" data-act="${act}" ${attrs || ''} ${canWrite() && S.mode === 'db' ? '' : 'disabled'}>Ajouter un fichier</button>`;
-  const selSorte = (id, sortes) => `<select class="inp" id="${id}">${Object.entries(sortes).map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select>`;
 
   const SORTES_CONTRAT = { contrat: 'Contrat signé', avenant: 'Avenant', commande: 'Bon de commande', pv: 'PV de réception d’un jalon', facture: 'Facture signée', paiement: 'Preuve de paiement', courrier: 'Courrier', autre: 'Autre document' };
   if (PAGES.contrat) {
@@ -21974,6 +21977,137 @@ const SAS_IND = {
     };
   }
 
+  } // fin des lots 1 et 2 cacao
+
+  /* =================================================================
+     Lot 10 · plateformes RSPO et Hévéa (famille « palm ») : import du
+     registre des producteurs (GMR) et des parcelles depuis Excel,
+     pièces jointes des non-conformités et des réclamations,
+     notifications à l'administrateur
+     ================================================================= */
+  if (F === 'palm') {
+    const HV = PF === 'hv';
+    const statuts = HV ? ['Actif', 'Sous surveillance', 'Suspendu', 'Exclu'] : ['actif', 'suspendu', 'sorti'];
+    const CH_PALM_MEMBRES = [
+      { k: 'id', l: 'Code producteur', aide: 'Si le code existe déjà, la fiche est mise à jour', syn_col: ['code', 'code producteur', 'code membre', 'id producteur', 'matricule'] },
+      { k: 'nom', l: 'Nom', requis: true, syn_col: ['nom', 'nom du producteur', 'nom producteur'] },
+      { k: 'prenoms', l: 'Prénoms', syn_col: ['prenom', 'prenoms'] },
+      { k: 'sexe', l: 'Sexe', type: 'choix', options: ['M', 'F'], syn: { M: ['h', 'homme', 'masculin'], F: ['femme', 'feminin'] }, syn_col: ['genre', 'sexe'] },
+      { k: 'village', l: 'Village', syn_col: ['village', 'localite', 'campement'] },
+      { k: 'tel', l: 'Téléphone', syn_col: ['telephone', 'contact', 'tel'] },
+      HV ? { k: 'magasin', l: 'Magasin de livraison', syn_col: ['magasin', 'point de collecte'] } : { k: 'site', l: 'Site de livraison', syn_col: ['site', 'site de livraison', 'point de collecte'] },
+      { k: 'adhesion', l: HV ? 'Date d’enregistrement' : 'Date d’adhésion', type: 'date', syn_col: ['adhesion', 'date adhesion', 'date d enregistrement'] },
+      { k: 'statut', l: 'Statut', type: 'choix', options: statuts },
+      ...(HV ? [
+        { k: 'naissance', l: 'Année de naissance', type: 'annee', syn_col: ['annee de naissance', 'naissance'] },
+        { k: 'statutStructure', l: 'Statut dans la structure', type: 'choix', options: ['Membre', 'Non-membre', 'Fournisseur'] },
+        { k: 'exploitation', l: 'Statut d’exploitation', type: 'choix', options: ['Propriétaire exploitant', 'Métayer', 'Gérant', 'Saigneur'] },
+        { k: 'saigneurs', l: 'Saigneurs ou métayers liés', type: 'nombre', syn_col: ['saigneurs', 'metayers'] },
+        { k: 'piece', l: 'Pièce d’identité vérifiée', type: 'bool' },
+        { k: 'consentement', l: 'Consentement données signé', type: 'bool' },
+        { k: 'engagement', l: 'Engagement signé', type: 'bool' },
+      ] : [
+        { k: 'contrat', l: 'Contrat d’adhésion signé', type: 'bool' },
+        { k: 'declaration', l: 'Déclaration du petit exploitant signée', type: 'bool' },
+        { k: 'consentement', l: 'Consentement données signé', type: 'bool' },
+      ]),
+    ];
+    const CH_PALM_PARC = [
+      { k: 'producteur', l: 'Producteur (code ou nom)', requis: true, syn_col: ['code producteur', 'code membre', 'producteur', 'membre'] },
+      { k: 'id', l: 'Code parcelle', syn_col: ['code parcelle', 'id parcelle', 'parcelle'] },
+      { k: 'surface', l: 'Superficie mesurée (ha)', type: 'nombre', requis: true, syn_col: ['superficie', 'superficie mesuree', 'surface', 'surface ha'] },
+      { k: 'annee', l: 'Année de plantation', type: 'annee', syn_col: ['annee de plantation', 'annee plantation', 'annee creation'] },
+      { k: 'lat', l: 'Latitude', type: 'gps', syn_col: ['latitude', 'lat', 'y'] },
+      { k: 'lon', l: 'Longitude', type: 'gps', syn_col: ['longitude', 'lon', 'long', 'x'] },
+      { k: 'polygone', l: 'Polygone levé', type: 'bool', syn_col: ['polygone', 'polygone leve'] },
+      ...(HV ? [
+        { k: 'surfaceDecl', l: 'Superficie déclarée (ha)', type: 'nombre', syn_col: ['superficie declaree', 'surface declaree'] },
+        { k: 'foncier', l: 'Statut foncier', type: 'choix', options: ['Titre foncier', 'Certificat foncier', 'Attestation villageoise', 'Contrat de métayage écrit', 'Location', 'Aucun document'] },
+        { k: 'risque', l: 'Risque de déforestation', type: 'choix', options: ['Non analysé', 'Faible', 'À vérifier', 'Élevé'], syn: { 'Élevé': ['eleve', 'haut', 'fort'], 'À vérifier': ['moyen', 'a verifier'], 'Faible': ['bas'] } },
+        { k: 'statut', l: 'Statut de la parcelle', type: 'choix', options: ['Active', 'Sous surveillance', 'Exclue'] },
+        { k: 'usage', l: 'Usage antérieur', syn_col: ['usage anterieur'] },
+      ] : [
+        { k: 'foncier', l: 'Justificatif foncier', type: 'choix', options: ['Certificat foncier AFOR', 'Attestation villageoise', 'Acte de cession', 'Titre foncier', 'Aucun'] },
+        { k: 'alerte', l: 'Alerte SIG', type: 'choix', options: ['Aucune', 'Chevauchement', 'Aire protégée à vérifier', 'Défrichement après nov. 2005', 'Forêt HCS après nov. 2019', 'Bande riparienne'] },
+      ]),
+    ];
+    const verifGps = (o) => {
+      if ((o.lat === '' || o.lat == null) !== (o.lon === '' || o.lon == null)) throw new Error('latitude et longitude vont ensemble');
+      if (o.lat !== '' && o.lat != null && (+o.lat < 4 || +o.lat > 11 || +o.lon > -2 || +o.lon < -9)) throw new Error('coordonnées hors de Côte d’Ivoire (latitude positive, longitude négative)');
+    };
+    const cle = (p) => norm([p.nom, p.prenoms, p.village].join(' '));
+    const PREF = HV ? 'PR-HV-CI-' : 'PR-CI-';
+    function importerMembresPalm() {
+      GX.importer({ titre: 'Importer le registre des producteurs', cle: 'membres-' + PF, champs: CH_PALM_MEMBRES, feuille: /gmr|membre|producteur/i,
+        preparer: () => { const par = { id: new Map(), nom: new Map() }; S.data.producteurs.forEach(p => { par.id.set(p.id, p); par.nom.set(cle(p), p); }); return { par, vus: new Set(), liste: S.data.producteurs.slice() }; },
+        construire: (o, c) => {
+          const ex = (o.id && c.par.id.get(o.id)) || c.par.nom.get(cle(o)) || null;
+          const id = ex ? ex.id : (o.id || nextId(c.liste, PREF, 6));
+          if (c.vus.has(id)) throw new Error(`code ${id} en double dans le fichier`); c.vus.add(id);
+          const rec = { ...(ex || {}), id }; if (HV) rec.structure = S.cfg.code;
+          Object.entries(o).forEach(([k, v]) => { if (k !== 'id' && v !== '' && v != null) rec[k] = v; });
+          if (HV) rec.nom = String(rec.nom || '').toUpperCase();
+          if (!rec.statut) rec.statut = statuts[0];
+          (HV ? ['piece', 'consentement', 'engagement'] : ['contrat', 'declaration', 'consentement']).forEach(k => { rec[k] = !!rec[k]; });
+          rec.importe_le = todayISO; if (!ex) c.liste.push(rec);
+          return { rec, maj: !!ex };
+        },
+        ecrire: (rec) => GX.ecrireDoc('producteurs', rec),
+        apres: (b) => { msg(`${b.total - b.echecs.length} producteur(s) importé(s).`); if (GX.role !== 'admin') GX.notifier({ type: 'import', titre: `Import de ${b.total - b.echecs.length} producteur(s)`, detail: `${b.crees} nouveau(x), ${b.maj} mis à jour${b.echecs.length ? ', ' + b.echecs.length + ' refusé(s)' : ''}. Par ${GX.email}.`, page: 'producteurs' }); },
+      });
+    }
+    function importerParcellesPalm() {
+      if (!S.data.producteurs.length) return msg('Importez ou saisissez d’abord les producteurs : chaque parcelle doit être rattachée à un producteur.', true);
+      GX.importer({ titre: 'Importer des parcelles', cle: 'parcelles-' + PF, champs: CH_PALM_PARC, feuille: /parcel|gps|gmr/i,
+        preparer: () => { const mem = { id: new Map(), nom: new Map() }; S.data.producteurs.forEach(p => { mem.id.set(p.id, p); mem.nom.set(norm(p.nom + ' ' + p.prenoms), p); }); return { mem, par: new Map(S.data.parcelles.map(x => [x.id, x])), liste: S.data.parcelles.slice(), vus: new Set() }; },
+        construire: (o, c) => {
+          const k = String(o.producteur).trim(); const p = c.mem.id.get(k) || c.mem.nom.get(norm(k));
+          if (!p) throw new Error(`producteur « ${k} » introuvable`);
+          if (!(o.surface > 0)) throw new Error('superficie mesurée absente ou nulle');
+          verifGps(o);
+          const ex = o.id ? c.par.get(o.id) : null;
+          let id = ex ? ex.id : o.id;
+          if (!id) { if (HV) id = nextId(c.liste, 'PAR-HV-CI-', 6); else { let n = c.liste.filter(x => x.producteur === p.id).length + 1; id = `${p.id}-P${String(n).padStart(2, '0')}`; while (c.par.has(id) || c.vus.has(id)) { n++; id = `${p.id}-P${String(n).padStart(2, '0')}`; } } }
+          if (c.vus.has(id)) throw new Error(`code ${id} en double dans le fichier`); c.vus.add(id);
+          const rec = { ...(ex || {}), id, producteur: p.id };
+          Object.entries(o).forEach(([kk, v]) => { if (!['id', 'producteur'].includes(kk) && v !== '' && v != null) rec[kk] = v; });
+          if (!rec.annee) rec.annee = new Date().getFullYear();
+          rec.polygone = !!rec.polygone;
+          if (HV) { if (!rec.risque) rec.risque = 'Non analysé'; if (!rec.statut) rec.statut = 'Active'; if (rec.risque === 'Élevé') rec.statut = 'Exclue'; }
+          else if (!rec.alerte) rec.alerte = 'Aucune';
+          rec.maj = todayISO; if (!ex) c.liste.push(rec);
+          return { rec, maj: !!ex };
+        },
+        ecrire: (rec) => GX.ecrireDoc('parcelles', rec),
+        apres: (b) => { msg(`${b.total - b.echecs.length} parcelle(s) importée(s).`); if (GX.role !== 'admin') GX.notifier({ type: 'import', titre: `Import de ${b.total - b.echecs.length} parcelle(s)`, detail: `Par ${GX.email}.`, page: 'parcelles' }); },
+      });
+    }
+    ACT.gxImpProdPalm = () => importerMembresPalm();
+    ACT.gxImpParcPalm = () => importerParcellesPalm();
+    const btnImp = (act) => `<button class="btn" data-act="${act}" ${peutImporter() ? '' : 'disabled'}>Importer (Excel ou CSV)</button>`;
+    const PPm = PAGES.producteurs; PAGES.producteurs = function () { return String(PPm.apply(this, arguments)).replace('<button class="btn primary" data-act="newProd"', btnImp('gxImpProdPalm') + '<button class="btn primary" data-act="newProd"'); };
+    if (PAGES.parcelles) { const PAm = PAGES.parcelles; PAGES.parcelles = function () { return String(PAm.apply(this, arguments)).replace('<button class="btn primary" data-act="newParc"', btnImp('gxImpParcPalm') + '<button class="btn primary" data-act="newParc"'); }; }
+
+    // pièces jointes dans les fiches de non-conformité et de réclamation
+    const SORTES_NC = { preuve: 'Preuve de correction', photo: 'Photo', rapport: 'Rapport ou fiche', autre: 'Autre document' };
+    const SORTES_PL = { plainte: 'Plainte écrite ou fiche de réception', preuve: 'Preuve d’enquête', reponse: 'Réponse au plaignant', autre: 'Autre document' };
+    const blocPj = (col, rec, sortes, act) => `<div class="card" style="margin-top:12px"><h2 style="font-size:16px">Documents joints</h2>${GX.listeHTML(rec.pieces, sortes)}<div class="toolbar" style="margin-top:8px">${selSorte('gx-s-' + col, sortes)}${btnAjout(act, `data-id="${e_(rec.id)}"`)}</div><p class="note">Un document déposé ne peut plus être modifié ni supprimé.</p></div>`;
+    const avecPj = (actName, col, sortes, pjAct) => {
+      const A0 = ACT[actName]; if (!A0) return;
+      ACT[actName] = function (el) { const r = A0.apply(this, arguments); const rec = (S.data[col] || []).find(x => x.id === el.dataset.id); if (rec && S.drawer) { S.drawer = S.drawer.replace('</div><footer>', blocPj(col, rec, sortes, pjAct) + '</div><footer>'); render(); } return r; };
+      ACT[pjAct] = async (el) => { const rec = (S.data[col] || []).find(x => x.id === el.dataset.id); if (!rec) return; const sorte = (document.getElementById('gx-s-' + col) || {}).value || 'autre'; const out = await ajouterPieces(col, rec, sorte); if (out) ACT[actName]({ dataset: { id: rec.id } }); };
+    };
+    avecPj('editNC', 'nc', SORTES_NC, 'gxPjNC');
+    avecPj('editPl', 'plaintes', SORTES_PL, 'gxPjPl');
+    GX.ouvrirRef.nc = (id) => ACT.editNC && ACT.editNC({ dataset: { id } });
+    GX.ouvrirRef.plaintes = (id) => ACT.editPl && ACT.editPl({ dataset: { id } });
+
+    // notifications : nouvelle réclamation, nouvelle non-conformité majeure ou grave
+    const nouveau = (col, saveName, test, texte) => { const S0 = ACT[saveName]; if (!S0) return; ACT[saveName] = async function () { const avant = new Set((S.data[col] || []).map(x => x.id)); const r = await S0.apply(this, arguments); if (S.mode === 'db' && GX.role !== 'admin') { const nv = (S.data[col] || []).find(x => !avant.has(x.id)); if (nv && test(nv)) GX.notifier(texte(nv)); } return r; }; };
+    nouveau('plaintes', 'savePl', () => true, (p) => ({ type: 'plainte', titre: `Nouvelle réclamation ${p.id}`, detail: `${p.categorie || ''} · ${String(p.objet || '').slice(0, 120)}`, page: 'plaintes', ref: p.id }));
+    nouveau('nc', 'saveNC', (n) => /majeure|grave/i.test(n.gravite || ''), (n) => ({ type: 'nc', titre: `Non-conformité ${n.gravite} ${n.id}`, detail: String(n.constat || '').slice(0, 160), page: 'nc', ref: n.id }));
+  }
+
   /* =================================================================
      Lot 3 · preuves documentaires obligatoires, exigence par exigence
      - chaque preuve attendue cochée doit avoir au moins un document déposé ;
@@ -21982,7 +22116,7 @@ const SAS_IND = {
      - la soumission notifie l'administrateur ; lui seul confirme « Conforme »
        (contrôle aussi fait par la base de données).
      ================================================================= */
-  if (typeof PRV !== 'undefined' && PRV.items && PRV.items.length && PAGES.preuves && ACT.openPrv) {
+  if (F === 'ra' && typeof PRV !== 'undefined' && PRV.items && PRV.items.length && PAGES.preuves && ACT.openPrv) {
     const FAIT = ['Preuve disponible', 'Validée GEC-CI', 'Sans objet'];
     const recDe = (num) => (S.data.preuves || []).find(x => x.num === num) || null;
     const itemDe = (num) => PRV.items.find(i => i.num === num);
@@ -22103,14 +22237,16 @@ const SAS_IND = {
      Lot 4 · formations : liste de présence et photo obligatoires,
      procès-verbal (PV) généré automatiquement pour chaque session
      ================================================================= */
-  if (PAGES.formation && ACT.saveForm && typeof REF !== 'undefined' && REF.themes) {
+  if (PAGES.formation && ACT.saveForm && typeof REF !== 'undefined' && (REF.themes || REF.modules)) {
+    const THEMES = REF.themes || REF.modules; const thDe = (f) => f.theme ?? f.module;
+    const CODE_FOR = PF === 'ra' || PF === 'ft' ? 'PLAN-FOR-RA-01 · Manuel 4.9' : PF === 'rspo' ? 'PR-FOR-01 · ISH A2.3' : 'Programme de formation · manuel GEC-CI';
     const SORTES_FOR = { presence: 'Liste de présence signée', photo: 'Photo de la formation', pv: 'PV signé', support: 'Support de formation', test: 'Fiches de test', autre: 'Autre document' };
     const forDe = (id) => (S.data.formations || []).find(f => f.id === id);
     const aPiece = (f, s) => (f.pieces || []).some(p => p.sorte === s);
     const complet = (f) => f.demo ? !!f.photos : aPiece(f, 'presence') && aPiece(f, 'photo');
     const manque = (f) => [aPiece(f, 'presence') ? '' : 'la liste de présence signée', aPiece(f, 'photo') ? '' : 'la photo de la formation'].filter(Boolean);
     const enAttente = () => S.mode === 'db' ? (S.data.formations || []).filter(f => !f.demo && !complet(f)).sort((a, b) => String(a.date).localeCompare(String(b.date))) : [];
-    const theme = (n) => REF.themes.find(m => m.n === +n) || { n, titre: '', public: '', duree: '' };
+    const theme = (n) => THEMES.find(m => m.n === +n) || { n, titre: '', public: '', duree: '' };
     const PP = () => by(S.data.producteurs || [], 'id');
     const participantsDe = (f) => (f.participants || []).map(id => PP()[id]).filter(Boolean);
     const inspDe = (f) => String(f.inspecteurs || '').split(',').map(s => s.trim()).filter(Boolean);
@@ -22118,13 +22254,13 @@ const SAS_IND = {
     GX.forComplet = complet;
 
     function pvHTML(f) {
-      const t = theme(f.theme); const ps = participantsDe(f); const ins = inspDe(f);
+      const t = theme(thDe(f)); const ps = participantsDe(f); const ins = inspDe(f);
       const fem = ps.filter(p => p.sexe === 'F').length; const hom = ps.length - fem;
-      const prog = f.testAvant != null && f.testApres != null ? (f.testApres - f.testAvant) : null;
+      const tAv = f.testAvant ?? f.avant, tAp = f.testApres ?? f.apres; const prog = tAv != null && tAp != null ? (tAp - tAv) : null;
       const pieces = (f.pieces || []).filter(p => p.sorte !== 'pv');
       const lignes = ps.length ? ps.map((p, i) => `<tr><td>${i + 1}</td><td>${e_(p.id)}</td><td>${e_(p.nom)} ${e_(p.prenoms)}</td><td>${e_(p.village || '')}</td><td>${e_(p.sexe || '')}</td><td></td></tr>`).join('')
         : ins.map((n, i) => `<tr><td>${i + 1}</td><td>Inspecteur</td><td>${e_(n)}</td><td></td><td></td><td></td></tr>`).join('');
-      return `<div class="gx-pv"><div class="gx-pv-h"><div><b>${e_(S.cfg.structure || '')}</b><br><span>${e_(S.cfg.code || '')}</span></div><div style="text-align:right"><b>PV-${e_(f.id)}</b><br><span>PLAN-FOR-RA-01 · Manuel 4.9</span></div></div>
+      return `<div class="gx-pv"><div class="gx-pv-h"><div><b>${e_(S.cfg.structure || S.cfg.groupe || '')}</b><br><span>${e_(S.cfg.code || '')}</span></div><div style="text-align:right"><b>PV-${e_(f.id)}</b><br><span>${CODE_FOR}</span></div></div>
         <h2>Procès-verbal de session de formation</h2>
         <table class="gx-t"><tbody>
         <tr><th>Thème</th><td>${e_(t.n)}. ${e_(t.titre)}</td></tr>
@@ -22132,7 +22268,7 @@ const SAS_IND = {
         <tr><th>Date</th><td>${dfr(f.date)}</td></tr><tr><th>Lieu</th><td>${e_(f.lieu || '—')}</td></tr>
         <tr><th>Durée prévue</th><td>${e_(t.duree || '—')}</td></tr><tr><th>Formateur</th><td>${e_(f.formateur || '—')}</td></tr>
         <tr><th>Participants</th><td>${ps.length ? `${ps.length} membre(s) : ${hom} homme(s), ${fem} femme(s)` : ins.length + ' inspecteur(s)'}</td></tr>
-        <tr><th>Évaluation</th><td>${f.testAvant != null ? `Test avant : ${f.testAvant} % · Test après : ${f.testApres ?? '—'} %${prog != null ? ` · Progression : ${prog >= 0 ? '+' : ''}${prog} points` : ''}` : 'Test non renseigné'}</td></tr>
+        <tr><th>Évaluation</th><td>${tAv != null ? `Test avant : ${tAv} % · Test après : ${tAp ?? '—'} %${prog != null ? ` · Progression : ${prog >= 0 ? '+' : ''}${prog} points` : ''}` : f.test != null ? `Bonnes réponses au test : ${f.test} %` : 'Test non renseigné'}</td></tr>
         <tr><th>Preuves jointes</th><td>${pieces.length ? pieces.map(p => e_(SORTES_FOR[p.sorte] || p.sorte) + ' : ' + e_(p.nom)).join('<br>') : 'Aucune'}</td></tr>
         <tr><th>Dossier</th><td>${complet(f) ? 'Complet (liste de présence et photo déposées)' : 'Incomplet : il manque ' + manque(f).join(' et ')}</td></tr>
         </tbody></table>
@@ -22172,7 +22308,7 @@ const SAS_IND = {
       if (onglet === 'pv') {
         const liste = (S.data.formations || []).slice().sort((a, b) => String(b.date).localeCompare(String(a.date)));
         const sel = forDe(S.gxForPv) || liste[0];
-        const corps = liste.length ? `<div class="toolbar"><label>Session <select class="inp" data-gx-pv-sel>${liste.map(f => `<option value="${e_(f.id)}" ${sel && f.id === sel.id ? 'selected' : ''}>${e_(f.id)} · ${dfr(f.date)} · thème ${e_(f.theme)}</option>`).join('')}</select></label><span class="sp"></span><button class="btn" data-act="gxForOuvrir" data-id="${e_(sel.id)}">Ouvrir le dossier</button><button class="btn primary" data-act="gxForImprimer" data-id="${e_(sel.id)}">Imprimer ou enregistrer en PDF</button></div>${pvHTML(sel)}` : '<p class="note">Aucune session enregistrée : le PV se crée tout seul dès qu’une session est enregistrée.</p>';
+        const corps = liste.length ? `<div class="toolbar"><label>Session <select class="inp" data-gx-pv-sel>${liste.map(f => `<option value="${e_(f.id)}" ${sel && f.id === sel.id ? 'selected' : ''}>${e_(f.id)} · ${dfr(f.date)} · thème ${e_(thDe(f))}</option>`).join('')}</select></label><span class="sp"></span><button class="btn" data-act="gxForOuvrir" data-id="${e_(sel.id)}">Ouvrir le dossier</button><button class="btn primary" data-act="gxForImprimer" data-id="${e_(sel.id)}">Imprimer ou enregistrer en PDF</button></div>${pvHTML(sel)}` : '<p class="note">Aucune session enregistrée : le PV se crée tout seul dès qu’une session est enregistrée.</p>';
         return (i0 > 0 ? h.slice(0, i0) : h) + tabs + `<div class="card"><h2>Procès-verbaux générés automatiquement <span class="sub">un PV par session, à imprimer, faire signer et redéposer dans le dossier</span></h2>${corps}</div>`;
       }
       return i0 > 0 ? h.slice(0, i0) + tabs + alerte + h.slice(i0) : tabs + alerte + h;
@@ -22183,7 +22319,7 @@ const SAS_IND = {
     // le formulaire de création ne demande plus de cocher « photos archivées » : on dépose les vraies pièces juste après
     if (typeof formForm === 'function') {
       const FF0 = formForm;
-      formForm = function () { return FF0().replace(/<label class="chk wide"><input type="checkbox" id="f-ph"> Photos datées et liste signée archivées<\/label>/, '<p class="note wide">Après l’enregistrement, le dossier de la session s’ouvre : déposez la liste de présence signée et la photo de la formation. Sans elles, aucune autre session ne pourra être enregistrée.</p>'); };
+      formForm = function () { return FF0().replace(/<label class="chk(?: wide)?"><input type="checkbox" id="f-ph">[^<]*<\/label>/, '<p class="note wide">Après l’enregistrement, le dossier de la session s’ouvre : déposez la liste de présence signée et la photo de la formation. Sans elles, aucune autre session ne pourra être enregistrée.</p>'); };
     }
     const bloque = () => { const a = enAttente(); if (!a.length) return false; msg(`Déposez d’abord la liste de présence signée et la photo de la session ${a[0].id}.`, true); ACT.gxForOuvrir({ dataset: { id: a[0].id } }); return true; };
     const NF0 = ACT.newForm;
@@ -22200,7 +22336,7 @@ const SAS_IND = {
     // dossier d'une session
     ACT.gxForOuvrir = (el) => {
       const f = forDe(el.dataset.id); if (!f) return;
-      const t = theme(f.theme); const peut = canWrite() && S.mode === 'db';
+      const t = theme(thDe(f)); const peut = canWrite() && S.mode === 'db';
       const coche = (ok, txt) => `<div>${ok ? '<span class="gx-ok">✓</span>' : '<span class="gx-bad">✗</span>'} ${txt}</div>`;
       S.editing = { gxFor: f.id };
       drawer('Session ' + f.id + ' · dossier de formation', `<p><b>${e_(t.n)}. ${e_(t.titre)}</b><br><span class="note">${dfr(f.date)} · ${e_(f.lieu || 'lieu non indiqué')} · formateur : ${e_(f.formateur || 'non indiqué')} · ${nbPresents(f)} présent(s)</span></p>
@@ -22236,7 +22372,7 @@ const SAS_IND = {
       const etaitComplet = complet(f);
       const o = { ...f, pieces, maj: todayISO }; o.photos = complet(o); if (o.photos && !o.complet_le) o.complet_le = new Date().toISOString();
       if (!(await majFor(o, ok + ' document(s) ajouté(s) à la session ' + f.id + '.'))) return;
-      if (o.photos && !etaitComplet && GX.role !== 'admin') GX.notifier({ type: 'formation', titre: `Formation ${f.id} : dossier complet`, detail: `${theme(f.theme).n}. ${theme(f.theme).titre} · ${dfr(f.date)} · ${nbPresents(f)} présent(s). Liste de présence et photo déposées.`, page: 'formation', ref: f.id });
+      if (o.photos && !etaitComplet && GX.role !== 'admin') GX.notifier({ type: 'formation', titre: `Formation ${f.id} : dossier complet`, detail: `${theme(thDe(f)).n}. ${theme(thDe(f)).titre} · ${dfr(f.date)} · ${nbPresents(f)} présent(s). Liste de présence et photo déposées.`, page: 'formation', ref: f.id });
       ACT.gxForOuvrir({ dataset: { id: f.id } });
     };
     ACT.gxForListe = async () => {
@@ -22264,7 +22400,7 @@ const SAS_IND = {
      Protocole de résolution de l'Annexe sociale v1.3 (A-08-SCRL-B-CH,
      en vigueur depuis le 1er mars 2026) pour les atteintes aux droits
      ================================================================= */
-  if (PAGES.plaintes && ACT.savePl && typeof plForm === 'function') {
+  if (F === 'ra' && PAGES.plaintes && ACT.savePl && typeof plForm === 'function') {
     if (typeof COLS !== 'undefined' && !COLS.includes('plaintes_comite')) { COLS.push('plaintes_comite'); if (!S.data.plaintes_comite) S.data.plaintes_comite = []; }
     const CAT_DROITS = ['Travail des enfants', 'Travail forcé', 'Harcèlement', 'Violence ou harcèlement sexuel', 'Discrimination', 'Travailleurs'];
     const CATS = ['Pesée', 'Paiement', 'Prime', 'Travail des enfants', 'Travail forcé', 'Harcèlement', 'Violence ou harcèlement sexuel', 'Discrimination', 'Travailleurs', 'Environnement', 'Foncier', 'Autre'];
@@ -22427,7 +22563,7 @@ const SAS_IND = {
      5.1.1 à 5.1.8), procédure validée par l'administrateur, enquête
      détaillée, Protocole de résolution et lien avec le SSRTE
      ================================================================= */
-  if (PAGES.cas && ACT.saveCas && typeof casForm === 'function') {
+  if (F === 'ra' && PAGES.cas && ACT.saveCas && typeof casForm === 'function') {
     if (typeof COLS !== 'undefined' && !COLS.includes('aa_systeme')) { COLS.push('aa_systeme'); if (!S.data.aa_systeme) S.data.aa_systeme = []; }
     const SYS = () => (S.data.aa_systeme || []).find(x => x.id === 'SYSTEME') || { id: 'SYSTEME' };
     const PROBLEMES = ['Travail des enfants', 'Travail forcé', 'Discrimination', 'Violence et harcèlement'];
@@ -22635,7 +22771,7 @@ const SAS_IND = {
      retour au producteur, import Excel, rapport final 1.4.2) et
      suivi complet des non-conformités (CAPA)
      ================================================================= */
-  if (PAGES.sci && ACT.saveInsp && typeof inspForm === 'function' && REF.check) {
+  if (F === 'ra' && PAGES.sci && ACT.saveInsp && typeof inspForm === 'function' && REF.check) {
     if (typeof COLS !== 'undefined' && !COLS.includes('insp_plan')) { COLS.push('insp_plan'); if (!S.data.insp_plan) S.data.insp_plan = []; }
     const DECISIONS = ['Approuvé', 'Approuvé sous conditions', 'Suspendu des ventes certifiées', 'Exclu'];
     const SORTES_INS = { photo: 'Photo de la visite', fiche: 'Fiche d’inspection signée', decision: 'Décision signée', autre: 'Autre document' };
@@ -22852,7 +22988,7 @@ const SAS_IND = {
      (9 août 2024, applicables depuis le 1er septembre 2024), appliquées
      ici à l'audit interne comme préparation à l'audit de l'organisme.
      ================================================================= */
-  if (PAGES.audits && ACT.saveAud && document.getElementById('ra14')) {
+  if (F === 'ra' && PAGES.audits && ACT.saveAud && document.getElementById('ra14')) {
     ['audit_dossier', 'auditeurs'].forEach(c => { if (typeof COLS !== 'undefined' && !COLS.includes(c)) { COLS.push(c); if (!S.data[c]) S.data[c] = []; } });
     let ITEMS = []; try { ITEMS = JSON.parse(document.getElementById('ra14').textContent).items || []; } catch (x) { }
     const CHAPITRES = [['1', 'Gestion'], ['2', 'Traçabilité'], ['3', 'Revenu et responsabilité partagée'], ['4', 'Agriculture'], ['5', 'Social'], ['6', 'Environnement'], ['R', 'Règlement européen (RDUE)']];
@@ -23121,48 +23257,6 @@ const SAS_IND = {
     };
     ACT.gxExPiece = async () => { const n = S.editing && S.editing.gxEx; if (!n) return; const sorte = (document.getElementById('gx-s-ex') || {}).value || 'autre'; const r = await ajouterPieces('exig', lireEx(n), sorte); if (r) ACT.gxExOuvrir({ dataset: { n } }); };
 
-    // ----- système documentaire : versions, approbation par l'administrateur, revue annuelle -----
-    const DS = () => by(S.data.docs || [], 'code');
-    const approuve = (r) => !!(r && r.approbation && r.approbation.version === (r.version || 'V1-0'));
-    const statutDoc = (r) => { if (!r) return 'À rédiger'; if (approuve(r)) return r.statut === 'Appliqué' ? 'Appliqué' : 'Approuvé'; if (['Approuvé', 'Appliqué'].includes(r.statut) && !r.approbation) return r.statut + ' (sans approbation enregistrée)'; return r.statut || 'À rédiger'; };
-    const SORTES_DOC = { document: 'Document (version en vigueur)', signature: 'Page d’approbation signée', diffusion: 'Liste de diffusion signée', autre: 'Autre document' };
-    const PD0 = PAGES.documents;
-    PAGES.documents = function () {
-      let h = String(PD0.apply(this, arguments)); if (/Module réservé/.test(h)) return h; const D = DS();
-      h = h.replace(/<td><select class="inp d-st" data-code="([^"]+)"[^>]*>[\s\S]*?<\/select><\/td>/g, (m, code) => { const r = D[code.replace(/&amp;/g, '&')]; const st = statutDoc(r); const revue = r && r.revue && r.revue < todayISO;
-        return `<td>${chip(e_(st), /^Appro|^Appliqu/.test(st) && !/sans/.test(st) ? 'ok' : st === 'Soumis pour approbation' ? 'warn' : /sans/.test(st) ? 'warn' : '')}${revue ? `<div class="note" style="color:var(--bad)">revue dépassée (${dfr(r.revue)})</div>` : ''}${r && (r.pieces || []).length ? `<div class="note">${r.pieces.length} fichier(s)</div>` : ''}</td>`; });
-      h = h.replace(/<tr><td class="code">([^<]+)<\/td>/g, (m, code) => `<tr class="clk" tabindex="0" data-act="gxDocOuvrir" data-code="${code}"><td class="code">${code}</td>`);
-      return h;
-    };
-    ACT.gxDocOuvrir = (el) => {
-      const code = el.dataset.code.replace(/&amp;/g, '&'); const x = REF.docs.find(d => d.code === code); if (!x) return; const r = DS()[code] || {}; S.editing = { gxDoc: code };
-      const peut = canWrite() && S.mode === 'db'; const dt = (id, v) => `<input class="inp" type="date" id="${id}" value="${e_(v || '')}">`;
-      drawer(code + ' · ' + x.titre, `<p>${chip(e_(statutDoc(r)), approuve(r) ? 'ok' : 'warn')} ${approuve(r) ? `<span class="note">approuvé par ${e_(r.approbation.par)} le ${dfr(String(r.approbation.le).slice(0, 10))} (version ${e_(r.approbation.version)})</span>` : ''}</p>
-        <div class="form"><label>Version<input class="inp" id="gx-doc-v" value="${e_(r.version || 'V1-0')}"></label><label>Rédigé par<input class="inp" id="gx-doc-red" value="${e_(r.redacteur || '')}"></label>
-        <label>Vérifié par<input class="inp" id="gx-doc-ver" value="${e_(r.verificateur || '')}"></label><label>Prochaine revue le${dt('gx-doc-revue', r.revue)}</label>
-        <label class="wide">Diffusion (qui le reçoit, où il est affiché)<input class="inp" id="gx-doc-dif" value="${e_(r.diffusion || '')}"></label><label>Conservation<input class="inp" id="gx-doc-cons" value="${e_(r.conservation || '5 ans au moins')}"></label></div>
-        <div class="card"><h2>Fichiers</h2>${GX.listeHTML(r.pieces, SORTES_DOC)}<div class="toolbar" style="margin-top:8px">${selSorte('gx-s-doc', SORTES_DOC)}<button class="btn small" data-act="gxDocPiece" ${peut ? '' : 'disabled'}>Ajouter un fichier</button></div></div>
-        ${(r.historique || []).length ? `<div class="card"><h2>Historique des versions</h2><table class="gx-t"><tbody>${r.historique.slice().reverse().map(v => `<tr><td>${e_(v.version)}</td><td>${e_(v.evenement)}</td><td>${e_(v.par)}</td><td>${dfr(String(v.le).slice(0, 10))}</td></tr>`).join('')}</tbody></table></div>` : ''}`,
-        'gxDocSave', `${GX.role === 'admin' ? `<button class="btn" data-act="gxDocApprouver" ${peut && (r.pieces || []).some(p => p.sorte === 'document') && !approuve(r) ? '' : 'disabled'}>Approuver cette version</button>` : `<button class="btn" data-act="gxDocSoumettre" ${peut && (r.pieces || []).some(p => p.sorte === 'document') && !approuve(r) && r.statut !== 'Soumis pour approbation' ? '' : 'disabled'}>Soumettre pour approbation</button>`}<button class="btn" data-act="gxDocAppliquer" ${peut && approuve(r) && r.statut !== 'Appliqué' ? '' : 'disabled'}>Marquer « appliqué »</button>`);
-    };
-    const lireDoc = (code) => { const r = DS()[code] || {}; const version = val('gx-doc-v') || 'V1-0'; const o = { ...r, id: safeId(code), code, version, redacteur: val('gx-doc-red'), verificateur: val('gx-doc-ver'), revue: val('gx-doc-revue'), diffusion: val('gx-doc-dif'), conservation: val('gx-doc-cons'), date: todayISO };
-      if (version !== (r.version || 'V1-0')) { o.statut = 'En rédaction'; o.historique = [...(r.historique || []), { version, evenement: 'Nouvelle version', par: GX.email || '', le: new Date().toISOString() }]; }
-      else if (!o.statut || o.statut === 'À rédiger') o.statut = 'En rédaction';
-      return o; };
-    const ecrireDocMaj = async (o, texte) => { try { await GX.ecrireDoc('docs', o); msg(texte); return true; } catch (x) { msg('Enregistrement refusé : ' + x.message, true); return false; } };
-    ACT.gxDocSave = async () => { const code = S.editing && S.editing.gxDoc; if (!code) return; if (await ecrireDocMaj(lireDoc(code), 'Document ' + code + ' enregistré.')) closeDrawer(); };
-    ACT.gxDocPiece = async () => { const code = S.editing && S.editing.gxDoc; if (!code) return; const sorte = (document.getElementById('gx-s-doc') || {}).value || 'autre'; const base = lireDoc(code);
-      const r = await ajouterPieces('docs', base, sorte); if (r) { if (sorte === 'document') await ecrireDocMaj({ ...r, historique: [...(r.historique || []), { version: r.version, evenement: 'Fichier déposé', par: GX.email || '', le: new Date().toISOString() }] }, 'Version ' + r.version + ' déposée.'); ACT.gxDocOuvrir({ dataset: { code } }); } };
-    ACT.gxDocSoumettre = async () => { const code = S.editing && S.editing.gxDoc; const o = { ...lireDoc(code), statut: 'Soumis pour approbation' }; o.historique = [...(o.historique || []), { version: o.version, evenement: 'Soumis pour approbation', par: GX.email || '', le: new Date().toISOString() }];
-      if (await ecrireDocMaj(o, 'Document soumis à l’administrateur.')) { GX.notifier({ type: 'document', titre: `Document ${code} à approuver`, detail: `Version ${o.version}.`, page: 'documents', ref: code }); ACT.gxDocOuvrir({ dataset: { code } }); } };
-    ACT.gxDocApprouver = async () => { if (GX.role !== 'admin') return msg('Seul l’administrateur approuve un document.', true); const code = S.editing && S.editing.gxDoc; const o = lireDoc(code);
-      o.statut = 'Approuvé'; o.approbation = { par: GX.email || '', le: new Date().toISOString(), version: o.version }; if (!o.revue) o.revue = addDays(todayISO, 365);
-      o.historique = [...(o.historique || []), { version: o.version, evenement: 'Approuvé', par: GX.email || '', le: new Date().toISOString() }];
-      if (await ecrireDocMaj(o, 'Document ' + code + ' approuvé.')) ACT.gxDocOuvrir({ dataset: { code } }); };
-    ACT.gxDocAppliquer = async () => { const code = S.editing && S.editing.gxDoc; const o = { ...lireDoc(code), statut: 'Appliqué' }; o.historique = [...(o.historique || []), { version: o.version, evenement: 'Appliqué sur le terrain', par: GX.email || '', le: new Date().toISOString() }];
-      if (await ecrireDocMaj(o, 'Document ' + code + ' marqué « appliqué ».')) ACT.gxDocOuvrir({ dataset: { code } }); };
-    GX.ouvrirRef.documents = (code) => ACT.gxDocOuvrir({ dataset: { code } });
-
     // ----- concordance : contrôle membre par membre (RA, SNT, RDUE) -----
     function concordance() {
       const pa = S.data.parcelles || [], ach = S.data.achats || [];
@@ -23219,6 +23313,56 @@ const SAS_IND = {
     ACT.gxPolSave = async () => { const o = lirePol(); if (!o.titre) return toast('Indiquez le titre du texte.', true); try { await GX.ecrireDoc('politiques', o); msg('Texte enregistré : il reste « À CONFIRMER » jusqu’à sa vérification.'); closeDrawer(); } catch (x) { msg('Enregistrement refusé : ' + x.message, true); } };
     ACT.gxPolPiece = async () => { const o = lirePol(); const sorte = (document.getElementById('gx-s-pol') || {}).value || 'autre'; const r = await ajouterPieces('politiques', o, sorte); if (r) ACT.gxPol({ dataset: { id: r.id } }); };
     ACT.gxPolValider = async () => { if (GX.role !== 'admin') return msg('Seul l’administrateur vérifie un texte.', true); const o = lirePol(); o.validation = { par: GX.email || '', le: new Date().toISOString() }; try { await GX.ecrireDoc('politiques', o); msg('Texte marqué « Vérifié ».'); ACT.gxPol({ dataset: { id: o.id } }); } catch (x) { msg('Enregistrement refusé : ' + x.message, true); } };
+  }
+
+  /* =================================================================
+     Lots 9 et 10 · maîtrise du système documentaire (Rainforest Alliance,
+     RSPO, Hévéa) : version déposée, soumission, approbation par
+     l'administrateur seulement (contrôlée par la base), revue annuelle
+     ================================================================= */
+  if ((PF === 'ra' || F === 'palm') && PAGES.documents && typeof REF !== 'undefined' && Array.isArray(REF.docs) && REF.docs.length) {
+    // ----- système documentaire : versions, approbation par l'administrateur, revue annuelle -----
+    const DS = () => by(S.data.docs || [], 'code');
+    const approuve = (r) => !!(r && r.approbation && r.approbation.version === (r.version || 'V1-0'));
+    const statutDoc = (r) => { if (!r) return 'À rédiger'; if (approuve(r)) return r.statut === 'Appliqué' ? 'Appliqué' : 'Approuvé'; if (['Approuvé', 'Appliqué'].includes(r.statut) && !r.approbation) return r.statut + ' (sans approbation enregistrée)'; return r.statut || 'À rédiger'; };
+    const SORTES_DOC = { document: 'Document (version en vigueur)', signature: 'Page d’approbation signée', diffusion: 'Liste de diffusion signée', autre: 'Autre document' };
+    const PD0 = PAGES.documents;
+    PAGES.documents = function () {
+      let h = String(PD0.apply(this, arguments)); if (/Module réservé/.test(h)) return h; const D = DS();
+      h = h.replace(/<td><select class="inp d-st" data-code="([^"]+)"[^>]*>[\s\S]*?<\/select><\/td>/g, (m, code) => { const r = D[code.replace(/&amp;/g, '&')]; const st = statutDoc(r); const revue = r && r.revue && r.revue < todayISO;
+        return `<td>${chip(e_(st), /^Appro|^Appliqu/.test(st) && !/sans/.test(st) ? 'ok' : st === 'Soumis pour approbation' ? 'warn' : /sans/.test(st) ? 'warn' : '')}${revue ? `<div class="note" style="color:var(--bad)">revue dépassée (${dfr(r.revue)})</div>` : ''}${r && (r.pieces || []).length ? `<div class="note">${r.pieces.length} fichier(s)</div>` : ''}</td>`; });
+      h = h.replace(/<tr><td class="code">([^<]+)<\/td>/g, (m, code) => `<tr class="clk" tabindex="0" data-act="gxDocOuvrir" data-code="${code}"><td class="code">${code}</td>`);
+      return h;
+    };
+    ACT.gxDocOuvrir = (el) => {
+      const code = el.dataset.code.replace(/&amp;/g, '&'); const x = REF.docs.find(d => d.code === code); if (!x) return; const r = DS()[code] || {}; S.editing = { gxDoc: code };
+      const peut = canWrite() && S.mode === 'db'; const dt = (id, v) => `<input class="inp" type="date" id="${id}" value="${e_(v || '')}">`;
+      drawer(code + ' · ' + (x.titre || x.doc || ''), `<p>${chip(e_(statutDoc(r)), approuve(r) ? 'ok' : 'warn')} ${approuve(r) ? `<span class="note">approuvé par ${e_(r.approbation.par)} le ${dfr(String(r.approbation.le).slice(0, 10))} (version ${e_(r.approbation.version)})</span>` : ''}</p>
+        <div class="form"><label>Version<input class="inp" id="gx-doc-v" value="${e_(r.version || 'V1-0')}"></label><label>Rédigé par<input class="inp" id="gx-doc-red" value="${e_(r.redacteur || '')}"></label>
+        <label>Vérifié par<input class="inp" id="gx-doc-ver" value="${e_(r.verificateur || '')}"></label><label>Prochaine revue le${dt('gx-doc-revue', r.revue)}</label>
+        <label class="wide">Diffusion (qui le reçoit, où il est affiché)<input class="inp" id="gx-doc-dif" value="${e_(r.diffusion || '')}"></label><label>Conservation<input class="inp" id="gx-doc-cons" value="${e_(r.conservation || '5 ans au moins')}"></label></div>
+        <div class="card"><h2>Fichiers</h2>${GX.listeHTML(r.pieces, SORTES_DOC)}<div class="toolbar" style="margin-top:8px">${selSorte('gx-s-doc', SORTES_DOC)}<button class="btn small" data-act="gxDocPiece" ${peut ? '' : 'disabled'}>Ajouter un fichier</button></div></div>
+        ${(r.historique || []).length ? `<div class="card"><h2>Historique des versions</h2><table class="gx-t"><tbody>${r.historique.slice().reverse().map(v => `<tr><td>${e_(v.version)}</td><td>${e_(v.evenement)}</td><td>${e_(v.par)}</td><td>${dfr(String(v.le).slice(0, 10))}</td></tr>`).join('')}</tbody></table></div>` : ''}`,
+        'gxDocSave', `${GX.role === 'admin' ? `<button class="btn" data-act="gxDocApprouver" ${peut && (r.pieces || []).some(p => p.sorte === 'document') && !approuve(r) ? '' : 'disabled'}>Approuver cette version</button>` : `<button class="btn" data-act="gxDocSoumettre" ${peut && (r.pieces || []).some(p => p.sorte === 'document') && !approuve(r) && r.statut !== 'Soumis pour approbation' ? '' : 'disabled'}>Soumettre pour approbation</button>`}<button class="btn" data-act="gxDocAppliquer" ${peut && approuve(r) && r.statut !== 'Appliqué' ? '' : 'disabled'}>Marquer « appliqué »</button>`);
+    };
+    const lireDoc = (code) => { const r = DS()[code] || {}; const version = val('gx-doc-v') || 'V1-0'; const o = { ...r, id: safeId(code), code, version, redacteur: val('gx-doc-red'), verificateur: val('gx-doc-ver'), revue: val('gx-doc-revue'), diffusion: val('gx-doc-dif'), conservation: val('gx-doc-cons'), date: todayISO };
+      if (version !== (r.version || 'V1-0')) { o.statut = 'En rédaction'; o.historique = [...(r.historique || []), { version, evenement: 'Nouvelle version', par: GX.email || '', le: new Date().toISOString() }]; }
+      else if (!o.statut || o.statut === 'À rédiger') o.statut = 'En rédaction';
+      return o; };
+    const ecrireDocMaj = async (o, texte) => { try { await GX.ecrireDoc('docs', o); msg(texte); return true; } catch (x) { msg('Enregistrement refusé : ' + x.message, true); return false; } };
+    ACT.gxDocSave = async () => { const code = S.editing && S.editing.gxDoc; if (!code) return; if (await ecrireDocMaj(lireDoc(code), 'Document ' + code + ' enregistré.')) closeDrawer(); };
+    ACT.gxDocPiece = async () => { const code = S.editing && S.editing.gxDoc; if (!code) return; const sorte = (document.getElementById('gx-s-doc') || {}).value || 'autre'; const base = lireDoc(code);
+      const r = await ajouterPieces('docs', base, sorte); if (r) { if (sorte === 'document') await ecrireDocMaj({ ...r, historique: [...(r.historique || []), { version: r.version, evenement: 'Fichier déposé', par: GX.email || '', le: new Date().toISOString() }] }, 'Version ' + r.version + ' déposée.'); ACT.gxDocOuvrir({ dataset: { code } }); } };
+    ACT.gxDocSoumettre = async () => { const code = S.editing && S.editing.gxDoc; const o = { ...lireDoc(code), statut: 'Soumis pour approbation' }; o.historique = [...(o.historique || []), { version: o.version, evenement: 'Soumis pour approbation', par: GX.email || '', le: new Date().toISOString() }];
+      if (await ecrireDocMaj(o, 'Document soumis à l’administrateur.')) { GX.notifier({ type: 'document', titre: `Document ${code} à approuver`, detail: `Version ${o.version}.`, page: 'documents', ref: code }); ACT.gxDocOuvrir({ dataset: { code } }); } };
+    ACT.gxDocApprouver = async () => { if (GX.role !== 'admin') return msg('Seul l’administrateur approuve un document.', true); const code = S.editing && S.editing.gxDoc; const o = lireDoc(code);
+      o.statut = 'Approuvé'; o.approbation = { par: GX.email || '', le: new Date().toISOString(), version: o.version }; if (!o.revue) o.revue = addDays(todayISO, 365);
+      o.historique = [...(o.historique || []), { version: o.version, evenement: 'Approuvé', par: GX.email || '', le: new Date().toISOString() }];
+      if (await ecrireDocMaj(o, 'Document ' + code + ' approuvé.')) ACT.gxDocOuvrir({ dataset: { code } }); };
+    ACT.gxDocAppliquer = async () => { const code = S.editing && S.editing.gxDoc; const o = { ...lireDoc(code), statut: 'Appliqué' }; o.historique = [...(o.historique || []), { version: o.version, evenement: 'Appliqué sur le terrain', par: GX.email || '', le: new Date().toISOString() }];
+      if (await ecrireDocMaj(o, 'Document ' + code + ' marqué « appliqué ».')) ACT.gxDocOuvrir({ dataset: { code } }); };
+    GX.ouvrirRef.documents = (code) => ACT.gxDocOuvrir({ dataset: { code } });
+
   }
 
 })();
