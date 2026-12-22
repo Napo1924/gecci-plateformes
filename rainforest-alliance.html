@@ -23045,6 +23045,176 @@ const SAS_IND = {
     ACT.gxAuditeurPiece = async () => { const id0 = S.editing && S.editing.gxAuditeur; const a = AUD().find(x => x.id === id0); if (!a) return; const sorte = (document.getElementById('gx-s-ad') || {}).value || 'autre'; const r = await ajouterPieces('auditeurs', a, sorte); if (r) ACT.gxAuditeur({ dataset: { id: a.id } }); };
   }
 
+  /* =================================================================
+     Lot 9 · référentiel : lecture des 144 exigences v1.4, matrice
+     A à E pilotée (responsable, échéance, plan, preuves), maîtrise
+     du système documentaire (versions, approbation par
+     l'administrateur, revue annuelle), concordance RA · SNT · RDUE
+     membre par membre, et module des politiques du cacao en Côte
+     d'Ivoire et des règles de certification (contenu du manuel GEC-CI
+     et veille réglementaire validée par l'administrateur)
+     ================================================================= */
+  // plateforme Rainforest Alliance seulement : Fairtrade garde son propre référentiel (lot 10)
+  if ('ra' === 'ra' && PAGES.exigences && PAGES.documents && PAGES.concordance && document.getElementById('ra14')) {
+    if (typeof COLS !== 'undefined' && !COLS.includes('politiques')) { COLS.push('politiques'); if (!S.data.politiques) S.data.politiques = []; }
+    let ITEMS9 = []; try { ITEMS9 = JSON.parse(document.getElementById('ra14').textContent).items || []; } catch (x) { }
+    const CH9 = { '1': 'Gestion', '2': 'Traçabilité', '3': 'Revenu et responsabilité partagée', '4': 'Agriculture', '5': 'Social', '6': 'Environnement', 'R': 'Règlement européen (RDUE)' };
+    // navigation : référentiel complet et politiques du cacao en tête du groupe « Référentiel »
+    const gRef = NAV.find(g => g[0] === 'Référentiel');
+    if (gRef && !gRef[1].some(x => x[0] === 'referentiel')) gRef[1].unshift(['referentiel', 'Référentiel RA v1.4 (144 exigences)', 'book'], ['politiques', 'Politiques cacao Côte d’Ivoire', 'flag']);
+
+    // ----- référentiel : lecture des exigences officielles -----
+    PAGES.referentiel = () => {
+      const f = S.filters; const ch = f.refCh || 'Tous', ty = f.refTy || 'Tous', q = GX.norm(f.ref || '');
+      const L = ITEMS9.filter(i => (ch === 'Tous' || i.num[0] === ch) && (ty === 'Tous' || i.type === ty) && (!q || GX.norm(i.num + ' ' + i.resume + ' ' + i.txt).includes(q)));
+      const types = [...new Set(ITEMS9.map(i => i.type))];
+      return phead('Référentiel · Norme d’agriculture durable Rainforest Alliance 2020, version 1.4', 'Les 144 exigences, texte officiel', 'Texte de chaque exigence, preuves attendues, entretiens, pièges terrain et loi ivoirienne liée. Le dossier de preuve de chaque exigence s’ouvre d’un clic. Les numéros et libellés viennent de la liste de contrôle officielle reprise dans le manuel GEC-CI.', 'documents',
+        `${chip(ITEMS9.length + ' exigences', 'info')}${types.map(t => chip(ITEMS9.filter(i => i.type === t).length + ' ' + t.toLowerCase(), '')).join('')}`) +
+        `<div class="toolbar"><input class="inp" data-filter="ref" placeholder="Rechercher un mot ou un numéro" value="${e_(f.ref || '')}" style="min-width:220px"><div class="pill-sel">${['Tous', ...Object.keys(CH9)].map(k => `<button data-act="setf" data-f="refCh" data-v="${k}" aria-pressed="${ch === k}">${k === 'Tous' ? 'Tous' : k + '. ' + CH9[k]}</button>`).join('')}</div></div>
+         <div class="toolbar"><div class="pill-sel">${['Tous', ...types].map(k => `<button data-act="setf" data-f="refTy" data-v="${e_(k)}" aria-pressed="${ty === k}">${e_(k)}</button>`).join('')}</div><span class="sp"></span><span class="note">${L.length} exigence(s)</span></div>` +
+        tableHTML(['N°', 'Type', 'Exigence (résumé)', 'Risque d’audit', 'Responsable'], L.map(i => `<tr class="clk" tabindex="0" data-act="gxRefOuvrir" data-n="${e_(i.num)}"><td class="code"><b>${e_(i.num)}</b></td><td>${chip(e_(i.type), i.type === 'Exigences' ? 'info' : i.type === 'Alignées sur le RDUE' ? 'gold' : '')}</td><td>${e_(i.resume)}</td><td>${chip(e_(i.risque_audit || ''), i.risque_audit === 'Élevé' ? 'bad' : i.risque_audit === 'Moyen' ? 'warn' : 'ok')}</td><td>${e_(i.responsable || '')}</td></tr>`), { empty: 'Aucune exigence ne correspond.' });
+    };
+    ACT.gxRefOuvrir = (el) => {
+      const i = ITEMS9.find(x => x.num === el.dataset.n); if (!i) return; const pv = (S.data.preuves || []).find(p => p.num === i.num);
+      const li = (t, L) => (L || []).length ? `<h3 style="font-size:15px;margin:12px 0 4px">${t}</h3><ul class="read" style="margin:0;padding-left:20px">${L.map(x => `<li>${e_(x)}</li>`).join('')}</ul>` : '';
+      drawer('Exigence ' + i.num, `<p>${chip(e_(i.type), 'info')} ${chip('Risque d’audit : ' + e_(i.risque_audit || ''), i.risque_audit === 'Élevé' ? 'bad' : 'warn')} ${pv ? chip('Dossier de preuve : ' + e_(pv.statut || ''), pv.statut === 'Validée GEC-CI' ? 'ok' : 'info') : chip('Dossier de preuve vide', 'warn')}</p>
+        <div class="card read" style="white-space:pre-wrap">${e_(i.txt)}</div>
+        ${li('Preuves documentaires attendues', i.preuves_doc)}${li('Preuves terrain', i.preuves_terrain)}${li('Entretiens', i.entretiens)}
+        ${i.piege_terrain ? `<p><b>Piège terrain :</b> ${e_(i.piege_terrain)}</p>` : ''}${i.loi_ci ? `<p><b>Loi ivoirienne :</b> ${e_(i.loi_ci)}</p>` : ''}
+        <p class="note">Registre ${e_(i.registre || '—')} · procédure ${e_(i.procedure || '—')} · responsable ${e_(i.responsable || '—')} · fréquence ${e_(i.frequence || '—')}</p>`, '', ACT.openPrv ? `<button class="btn primary" data-act="gxRefPreuve" data-n="${e_(i.num)}">Ouvrir le dossier de preuve</button>` : '');
+    };
+    ACT.gxRefPreuve = (el) => { const n = el.dataset.n; closeDrawer(); go('preuves'); setTimeout(() => ACT.openPrv({ dataset: { n } }), 30); };
+
+    // ----- matrice des exigences A à E : pilotage par exigence -----
+    const EX = () => by(S.data.exig || [], 'n');
+    const SORTES_EX = { preuve: 'Preuve de conformité', plan: 'Plan d’action', autre: 'Autre document' };
+    const PE0 = PAGES.exigences;
+    PAGES.exigences = function () {
+      let h = String(PE0.apply(this, arguments)); if (/Module réservé/.test(h)) return h; const E = EX();
+      h = h.replace(/<tr><td class="num">([^<]+)<\/td>([\s\S]*?)<td><select class="inp ex-st" data-n="([^"]+)"[^>]*>[\s\S]*?<\/select><\/td><\/tr>/g, (m, n, mid, n2) => { const r = E[n2.replace(/&amp;/g, '&')] || {}; const st = r.statut || 'À évaluer'; const late = r.echeance && r.echeance < todayISO && st !== 'Conforme' && st !== 'Non applicable';
+        return `<tr class="clk" tabindex="0" data-act="gxExOuvrir" data-n="${n2}"><td class="num">${n}</td>${mid}<td>${chip(e_(st), st === 'Conforme' ? 'ok' : st === 'Non conforme' ? 'bad' : st === 'En cours' ? 'info' : '')}${r.responsable ? `<div class="note">${e_(r.responsable)}</div>` : ''}${r.echeance ? `<div class="note">${late ? '<b style="color:var(--bad)">en retard</b> · ' : ''}avant le ${dfr(r.echeance)}</div>` : ''}${(r.pieces || []).length ? `<div class="note">${r.pieces.length} document(s)</div>` : ''}</td></tr>`; });
+      const L = REF.exig.map(x => E[x.n] || {}); const retard = L.filter(r => r.echeance && r.echeance < todayISO && r.statut !== 'Conforme' && r.statut !== 'Non applicable').length; const sansResp = REF.exig.filter(x => (E[x.n] || {}).statut !== 'Conforme' && !(E[x.n] || {}).responsable).length;
+      return h.replace('<div class="card"><h2>Catégories', `<div class="card"><h2>Pilotage <span class="sub">responsable, échéance, plan d’action et preuve par exigence</span></h2><p>${chip(retard + ' échéance(s) dépassée(s)', retard ? 'bad' : 'ok')} ${chip(sansResp + ' exigence(s) non conformes ou à évaluer sans responsable', sansResp ? 'warn' : 'ok')}</p><p class="note">Une exigence ne passe « Conforme » qu’avec une preuve écrite ou un document joint ; « Non conforme » demande un plan d’action et une échéance ; « Non applicable » demande une justification.</p></div><div class="card"><h2>Catégories`);
+    };
+    ACT.gxExOuvrir = (el) => {
+      const n = el.dataset.n.replace(/&amp;/g, '&'); const x = REF.exig.find(e => e.n === n); if (!x) return; const r = EX()[n] || {}; S.editing = { gxEx: n };
+      drawer('Exigence ' + n + ' · catégorie ' + x.cat, `<p><b>${e_(x.exig)}</b></p><p class="note">Source : ${e_(plain(x.source || ''))} · preuve attendue : ${e_(x.preuve || '')} · outil : ${e_(x.outil || '')}</p>
+        <div class="form"><label>Statut${selH('gx-ex-st', ['À évaluer', 'Conforme', 'En cours', 'Non conforme', 'Non applicable'], r.statut || 'À évaluer')}</label><label>Responsable<input class="inp" id="gx-ex-resp" value="${e_(r.responsable || '')}"></label>
+        <label>Échéance<input class="inp" type="date" id="gx-ex-ech" value="${e_(r.echeance || '')}"></label><span></span>
+        <label class="wide">Preuve de conformité ou justification<textarea class="inp" id="gx-ex-prv" rows="2">${e_(r.preuve || '')}</textarea></label>
+        <label class="wide">Plan d’action<textarea class="inp" id="gx-ex-plan" rows="2">${e_(r.plan || '')}</textarea></label></div>
+        ${GX.listeHTML(r.pieces, SORTES_EX)}<div class="toolbar" style="margin-top:8px">${selSorte('gx-s-ex', SORTES_EX)}<button class="btn small" data-act="gxExPiece" ${canWrite() && S.mode === 'db' ? '' : 'disabled'}>Ajouter un fichier</button></div>`, 'gxExSave');
+    };
+    const lireEx = (n) => ({ ...(EX()[n] || {}), id: 'EX-' + n, n, statut: val('gx-ex-st'), responsable: val('gx-ex-resp'), echeance: val('gx-ex-ech'), preuve: val('gx-ex-prv'), plan: val('gx-ex-plan'), date: todayISO });
+    ACT.gxExSave = async () => {
+      const n = S.editing && S.editing.gxEx; if (!n) return; const o = lireEx(n);
+      if (o.statut === 'Conforme' && !o.preuve && !(o.pieces || []).length) return toast('« Conforme » demande une preuve écrite ou un document joint.', true);
+      if (o.statut === 'Non conforme' && (!o.plan || !o.echeance)) return toast('« Non conforme » demande un plan d’action et une échéance.', true);
+      if (o.statut === 'Non applicable' && !o.preuve) return toast('« Non applicable » demande une justification.', true);
+      if (await put('exig', o)) { toast('Exigence ' + n + ' : ' + o.statut + '.'); closeDrawer(); }
+    };
+    ACT.gxExPiece = async () => { const n = S.editing && S.editing.gxEx; if (!n) return; const sorte = (document.getElementById('gx-s-ex') || {}).value || 'autre'; const r = await ajouterPieces('exig', lireEx(n), sorte); if (r) ACT.gxExOuvrir({ dataset: { n } }); };
+
+    // ----- système documentaire : versions, approbation par l'administrateur, revue annuelle -----
+    const DS = () => by(S.data.docs || [], 'code');
+    const approuve = (r) => !!(r && r.approbation && r.approbation.version === (r.version || 'V1-0'));
+    const statutDoc = (r) => { if (!r) return 'À rédiger'; if (approuve(r)) return r.statut === 'Appliqué' ? 'Appliqué' : 'Approuvé'; if (['Approuvé', 'Appliqué'].includes(r.statut) && !r.approbation) return r.statut + ' (sans approbation enregistrée)'; return r.statut || 'À rédiger'; };
+    const SORTES_DOC = { document: 'Document (version en vigueur)', signature: 'Page d’approbation signée', diffusion: 'Liste de diffusion signée', autre: 'Autre document' };
+    const PD0 = PAGES.documents;
+    PAGES.documents = function () {
+      let h = String(PD0.apply(this, arguments)); if (/Module réservé/.test(h)) return h; const D = DS();
+      h = h.replace(/<td><select class="inp d-st" data-code="([^"]+)"[^>]*>[\s\S]*?<\/select><\/td>/g, (m, code) => { const r = D[code.replace(/&amp;/g, '&')]; const st = statutDoc(r); const revue = r && r.revue && r.revue < todayISO;
+        return `<td>${chip(e_(st), /^Appro|^Appliqu/.test(st) && !/sans/.test(st) ? 'ok' : st === 'Soumis pour approbation' ? 'warn' : /sans/.test(st) ? 'warn' : '')}${revue ? `<div class="note" style="color:var(--bad)">revue dépassée (${dfr(r.revue)})</div>` : ''}${r && (r.pieces || []).length ? `<div class="note">${r.pieces.length} fichier(s)</div>` : ''}</td>`; });
+      h = h.replace(/<tr><td class="code">([^<]+)<\/td>/g, (m, code) => `<tr class="clk" tabindex="0" data-act="gxDocOuvrir" data-code="${code}"><td class="code">${code}</td>`);
+      return h;
+    };
+    ACT.gxDocOuvrir = (el) => {
+      const code = el.dataset.code.replace(/&amp;/g, '&'); const x = REF.docs.find(d => d.code === code); if (!x) return; const r = DS()[code] || {}; S.editing = { gxDoc: code };
+      const peut = canWrite() && S.mode === 'db'; const dt = (id, v) => `<input class="inp" type="date" id="${id}" value="${e_(v || '')}">`;
+      drawer(code + ' · ' + x.titre, `<p>${chip(e_(statutDoc(r)), approuve(r) ? 'ok' : 'warn')} ${approuve(r) ? `<span class="note">approuvé par ${e_(r.approbation.par)} le ${dfr(String(r.approbation.le).slice(0, 10))} (version ${e_(r.approbation.version)})</span>` : ''}</p>
+        <div class="form"><label>Version<input class="inp" id="gx-doc-v" value="${e_(r.version || 'V1-0')}"></label><label>Rédigé par<input class="inp" id="gx-doc-red" value="${e_(r.redacteur || '')}"></label>
+        <label>Vérifié par<input class="inp" id="gx-doc-ver" value="${e_(r.verificateur || '')}"></label><label>Prochaine revue le${dt('gx-doc-revue', r.revue)}</label>
+        <label class="wide">Diffusion (qui le reçoit, où il est affiché)<input class="inp" id="gx-doc-dif" value="${e_(r.diffusion || '')}"></label><label>Conservation<input class="inp" id="gx-doc-cons" value="${e_(r.conservation || '5 ans au moins')}"></label></div>
+        <div class="card"><h2>Fichiers</h2>${GX.listeHTML(r.pieces, SORTES_DOC)}<div class="toolbar" style="margin-top:8px">${selSorte('gx-s-doc', SORTES_DOC)}<button class="btn small" data-act="gxDocPiece" ${peut ? '' : 'disabled'}>Ajouter un fichier</button></div></div>
+        ${(r.historique || []).length ? `<div class="card"><h2>Historique des versions</h2><table class="gx-t"><tbody>${r.historique.slice().reverse().map(v => `<tr><td>${e_(v.version)}</td><td>${e_(v.evenement)}</td><td>${e_(v.par)}</td><td>${dfr(String(v.le).slice(0, 10))}</td></tr>`).join('')}</tbody></table></div>` : ''}`,
+        'gxDocSave', `${GX.role === 'admin' ? `<button class="btn" data-act="gxDocApprouver" ${peut && (r.pieces || []).some(p => p.sorte === 'document') && !approuve(r) ? '' : 'disabled'}>Approuver cette version</button>` : `<button class="btn" data-act="gxDocSoumettre" ${peut && (r.pieces || []).some(p => p.sorte === 'document') && !approuve(r) && r.statut !== 'Soumis pour approbation' ? '' : 'disabled'}>Soumettre pour approbation</button>`}<button class="btn" data-act="gxDocAppliquer" ${peut && approuve(r) && r.statut !== 'Appliqué' ? '' : 'disabled'}>Marquer « appliqué »</button>`);
+    };
+    const lireDoc = (code) => { const r = DS()[code] || {}; const version = val('gx-doc-v') || 'V1-0'; const o = { ...r, id: safeId(code), code, version, redacteur: val('gx-doc-red'), verificateur: val('gx-doc-ver'), revue: val('gx-doc-revue'), diffusion: val('gx-doc-dif'), conservation: val('gx-doc-cons'), date: todayISO };
+      if (version !== (r.version || 'V1-0')) { o.statut = 'En rédaction'; o.historique = [...(r.historique || []), { version, evenement: 'Nouvelle version', par: GX.email || '', le: new Date().toISOString() }]; }
+      else if (!o.statut || o.statut === 'À rédiger') o.statut = 'En rédaction';
+      return o; };
+    const ecrireDocMaj = async (o, texte) => { try { await GX.ecrireDoc('docs', o); msg(texte); return true; } catch (x) { msg('Enregistrement refusé : ' + x.message, true); return false; } };
+    ACT.gxDocSave = async () => { const code = S.editing && S.editing.gxDoc; if (!code) return; if (await ecrireDocMaj(lireDoc(code), 'Document ' + code + ' enregistré.')) closeDrawer(); };
+    ACT.gxDocPiece = async () => { const code = S.editing && S.editing.gxDoc; if (!code) return; const sorte = (document.getElementById('gx-s-doc') || {}).value || 'autre'; const base = lireDoc(code);
+      const r = await ajouterPieces('docs', base, sorte); if (r) { if (sorte === 'document') await ecrireDocMaj({ ...r, historique: [...(r.historique || []), { version: r.version, evenement: 'Fichier déposé', par: GX.email || '', le: new Date().toISOString() }] }, 'Version ' + r.version + ' déposée.'); ACT.gxDocOuvrir({ dataset: { code } }); } };
+    ACT.gxDocSoumettre = async () => { const code = S.editing && S.editing.gxDoc; const o = { ...lireDoc(code), statut: 'Soumis pour approbation' }; o.historique = [...(o.historique || []), { version: o.version, evenement: 'Soumis pour approbation', par: GX.email || '', le: new Date().toISOString() }];
+      if (await ecrireDocMaj(o, 'Document soumis à l’administrateur.')) { GX.notifier({ type: 'document', titre: `Document ${code} à approuver`, detail: `Version ${o.version}.`, page: 'documents', ref: code }); ACT.gxDocOuvrir({ dataset: { code } }); } };
+    ACT.gxDocApprouver = async () => { if (GX.role !== 'admin') return msg('Seul l’administrateur approuve un document.', true); const code = S.editing && S.editing.gxDoc; const o = lireDoc(code);
+      o.statut = 'Approuvé'; o.approbation = { par: GX.email || '', le: new Date().toISOString(), version: o.version }; if (!o.revue) o.revue = addDays(todayISO, 365);
+      o.historique = [...(o.historique || []), { version: o.version, evenement: 'Approuvé', par: GX.email || '', le: new Date().toISOString() }];
+      if (await ecrireDocMaj(o, 'Document ' + code + ' approuvé.')) ACT.gxDocOuvrir({ dataset: { code } }); };
+    ACT.gxDocAppliquer = async () => { const code = S.editing && S.editing.gxDoc; const o = { ...lireDoc(code), statut: 'Appliqué' }; o.historique = [...(o.historique || []), { version: o.version, evenement: 'Appliqué sur le terrain', par: GX.email || '', le: new Date().toISOString() }];
+      if (await ecrireDocMaj(o, 'Document ' + code + ' marqué « appliqué ».')) ACT.gxDocOuvrir({ dataset: { code } }); };
+    GX.ouvrirRef.documents = (code) => ACT.gxDocOuvrir({ dataset: { code } });
+
+    // ----- concordance : contrôle membre par membre (RA, SNT, RDUE) -----
+    function concordance() {
+      const pa = S.data.parcelles || [], ach = S.data.achats || [];
+      return (S.data.producteurs || []).filter(p => !p.statut || /actif/i.test(p.statut)).map(p => {
+        const ps = pa.filter(x => x.producteur === p.id && x.statut !== 'Exclue'); const a = ach.filter(x => x.producteur === p.id);
+        const k = { carte: carteOk(p), adhesion: adhesionOk(p), parcelle: ps.length > 0, gps: ps.length > 0 && ps.every(x => x.lat && x.lon), polygone: ps.every(x => !(+x.surface >= 4) || x.polygone), risque: ps.every(x => !(x.risque === 'Élevé' || x.risque === 'À vérifier' || x.zoneProtegee)), achatsCarte: a.every(x => x.carte) };
+        k.ra = k.adhesion && k.parcelle && k.gps; k.snt = k.carte && k.achatsCarte; k.rdue = k.gps && k.polygone && k.risque;
+        return { p, k, manques: [!k.carte ? 'carte SNT active' : '', !k.adhesion ? 'adhésion, consentement ou engagement' : '', !k.parcelle ? 'aucune parcelle' : '', k.parcelle && !k.gps ? 'point GPS' : '', !k.polygone ? 'polygone (4 ha et plus)' : '', !k.risque ? 'risque de déforestation non levé' : '', !k.achatsCarte ? 'achat sans carte' : ''].filter(Boolean) };
+      });
+    }
+    GX.concordance = concordance;
+    const PCo0 = PAGES.concordance;
+    PAGES.concordance = function () {
+      const h = String(PCo0.apply(this, arguments)); if (/Module réservé/.test(h)) return h;
+      const C = concordance(); const n = C.length; const c = (f) => C.filter(f).length;
+      const pctC = (x) => n ? Math.round(100 * x / n) + ' %' : '—';
+      const gaps = C.filter(x => x.manques.length).slice(0, 200);
+      const bloc = `<div class="card"><h2>Contrôle de concordance membre par membre <span class="sub">${n} membre(s) actif(s)</span></h2>
+        <div class="statrow">${[['Rainforest Alliance', c(x => x.k.ra), 'adhésion signée, parcelle et point GPS'], ['SNT (Conseil du Café-Cacao)', c(x => x.k.snt), 'carte active et achats faits avec la carte'], ['Règlement européen (RDUE)', c(x => x.k.rdue), 'GPS, polygone à partir de 4 ha, risque levé'], ['Prêts pour les trois', c(x => x.k.ra && x.k.snt && x.k.rdue), 'une base, trois preuves']].map(([t, v, s]) => `<div class="card"><div class="kpi ${v === n && n ? 'ok' : v ? 'warn' : 'bad'}"><span class="lab">${t}</span><span class="val">${v}<small> / ${n} · ${pctC(v)}</small></span><span class="hint">${s}</span></div></div>`).join('')}</div>
+        ${gaps.length ? `<h3 style="font-size:15px">Membres à compléter (${C.filter(x => x.manques.length).length})</h3><div class="gx-scroll"><table class="gx-t"><thead><tr><th>Membre</th><th>Village</th><th>RA</th><th>SNT</th><th>RDUE</th><th>À compléter</th></tr></thead><tbody>${gaps.map(x => `<tr><td class="code">${e_(x.p.id)}</td><td>${e_(x.p.village || '')}</td><td>${x.k.ra ? '✓' : '✗'}</td><td>${x.k.snt ? '✓' : '✗'}</td><td>${x.k.rdue ? '✓' : '✗'}</td><td>${e_(x.manques.join(', '))}</td></tr>`).join('')}</tbody></table></div>` : (n ? `<p>${chip('Tous les membres actifs sont prêts pour les trois systèmes', 'ok')}</p>` : '')}
+        <p class="note">Le certificat Rainforest Alliance ne vaut pas conformité au règlement européen : il aide l’opérateur, il ne remplace pas sa diligence raisonnée (manuel 1.7).</p></div>`;
+      const i0 = h.indexOf('<div class="card"><h2>Ce que la plateforme produit');
+      return i0 > 0 ? h.slice(0, i0) + bloc + h.slice(i0) : h + bloc;
+    };
+
+    // ----- politiques du cacao en Côte d'Ivoire et règles de certification -----
+    const SECTIONS_POL = [['1.6 Contexte', 'Campagne 2026-2027, prix, calendrier, carte du producteur et SNT, ARS 1000, aires protégées'], ['1.7 Règlement européen', 'Règlement européen sur la déforestation (RDUE)'], ['1.2 Calendrier', 'Calendrier de transition Rainforest Alliance'], ['1.1 Les documents', 'Documents Rainforest Alliance qui font foi'], ['1.5 La prime', 'Prime cacao Rainforest Alliance']];
+    const POL = () => (S.data.politiques || []).slice().sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
+    PAGES.politiques = () => {
+      const tab = S.gxPolTab || 'manuel';
+      const md = (title) => { try { const t = section(MD.main, title); return t ? renderMd(t).html : ''; } catch (x) { return ''; } };
+      const legal = REF.legal && REF.legal.rows ? refTable(REF.legal) : '';
+      const corpsManuel = SECTIONS_POL.map(([t, l]) => { const h = md(t); return h ? `<div class="card"><h2>${e_(l)} <span class="sub">manuel GEC-CI, ${e_(t.split(' ')[0])}</span></h2><div class="read" style="max-height:460px;overflow:auto">${h}</div></div>` : ''; }).join('') + (legal ? `<div class="card"><h2>Cadre légal ivoirien du travail des enfants <span class="sub">manuel GEC-CI, 4.5</span></h2>${legal}</div>` : '');
+      const L = POL();
+      const corpsVeille = `<div class="toolbar"><span class="sp"></span><button class="btn primary" data-act="gxPol" ${canWrite() ? '' : 'disabled'}>+ Texte ou décision</button></div>` + (L.length ? `<table class="gx-t"><thead><tr><th>Date</th><th>Texte ou décision</th><th>Organisme</th><th>Effet pour la coopérative</th><th>État</th></tr></thead><tbody>${L.map(p => `<tr class="clk" tabindex="0" data-act="gxPol" data-id="${e_(p.id)}"><td>${p.date ? dfr(p.date) : '—'}</td><td><b>${e_(p.titre)}</b>${p.reference ? `<div class="note">${e_(p.reference)}</div>` : ''}</td><td>${e_(p.organisme || '')}</td><td>${e_(p.effet || '')}</td><td>${p.validation ? chip('Vérifié · ' + e_(p.validation.par), 'ok') : chip('À CONFIRMER', 'bad')}</td></tr>`).join('')}</tbody></table>` : '<p class="note">Aucun texte enregistré. Ajoutez chaque nouvelle décision (prix, calendrier, arrêté, règle Rainforest Alliance) avec le texte officiel joint : l’administrateur la marque « Vérifié » après lecture.</p>');
+      return phead('Référentiel · politiques publiques et règles de certification', 'Politiques du cacao en Côte d’Ivoire et règles de certification', 'Ce que la coopérative doit appliquer en plus de la norme : décisions du Conseil du Café-Cacao, carte du producteur et SNT, ARS 1000, règlement européen, cadre légal ivoirien. Le contenu vient du manuel GEC-CI et de ses sources. Tout nouveau texte reste « À CONFIRMER » tant que l’administrateur ne l’a pas vérifié sur le texte officiel joint.', 'concordance',
+        `${chip(L.filter(p => p.validation).length + ' texte(s) vérifié(s)', 'ok')}${chip(L.filter(p => !p.validation).length + ' à confirmer', L.some(p => !p.validation) ? 'bad' : '')}`) +
+        `<div class="gx-tabs"><button type="button" data-act="gxPolTab" data-t="manuel" class="${tab === 'manuel' ? 'on' : ''}">Ce que dit le manuel</button><button type="button" data-act="gxPolTab" data-t="veille" class="${tab === 'veille' ? 'on' : ''}">Veille réglementaire</button><button type="button" data-act="gxPolTab" data-t="confirmer" class="${tab === 'confirmer' ? 'on' : ''}">Points à confirmer</button></div>` +
+        (tab === 'manuel' ? corpsManuel : tab === 'veille' ? `<div class="card">${corpsVeille}</div>` : `<div class="card"><p class="note">Registre complet des points à confirmer du manuel (4.27).</p><button class="btn" data-go="confirmer">Ouvrir les points à confirmer</button></div>`);
+    };
+    ACT.gxPolTab = (el) => { S.gxPolTab = el.dataset.t; render(); };
+    const SORTES_POL = { officiel: 'Texte officiel', communique: 'Communiqué', autre: 'Autre document' };
+    ACT.gxPol = (el) => {
+      const p = el && el.dataset && el.dataset.id ? (S.data.politiques || []).find(x => x.id === el.dataset.id) : null; const x = p || {}; S.editing = { gxPol: p ? p.id : null };
+      drawer(p ? p.titre : 'Nouveau texte ou décision', `<div class="form"><label class="wide">Titre<input class="inp" id="gx-pol-t" value="${e_(x.titre || '')}"></label>
+        <label>Date du texte<input class="inp" type="date" id="gx-pol-d" value="${e_(x.date || '')}"></label><label>Organisme${selH('gx-pol-o', ['', 'Conseil du Café-Cacao', 'Gouvernement de Côte d’Ivoire', 'Rainforest Alliance', 'Union européenne', 'Organisme certificateur', 'Autre'], x.organisme || '')}</label>
+        <label class="wide">Référence (numéro, arrêté, lien vers la source)<input class="inp" id="gx-pol-r" value="${e_(x.reference || '')}"></label>
+        <label class="wide">Effet pour la coopérative<textarea class="inp" id="gx-pol-e" rows="2">${e_(x.effet || '')}</textarea></label></div>
+        ${p ? `<div class="card"><h2>Texte officiel</h2>${GX.listeHTML(p.pieces, SORTES_POL)}<div class="toolbar" style="margin-top:8px">${selSorte('gx-s-pol', SORTES_POL)}<button class="btn small" data-act="gxPolPiece" ${canWrite() && S.mode === 'db' ? '' : 'disabled'}>Ajouter un fichier</button></div></div>
+        <p>${p.validation ? chip('Vérifié par ' + e_(p.validation.par) + ' le ' + dfr(String(p.validation.le).slice(0, 10)), 'ok') : chip('À CONFIRMER AUPRÈS DE L’ORGANISME COMPÉTENT AVANT MISE EN ŒUVRE OU AUDIT', 'bad')}</p>` : ''}`,
+        'gxPolSave', p && GX.role === 'admin' && !p.validation ? `<button class="btn" data-act="gxPolValider" ${(p.pieces || []).some(q => q.sorte === 'officiel') ? '' : 'disabled'}>Marquer « Vérifié »</button>` : '');
+    };
+    const lirePol = () => { const id0 = S.editing && S.editing.gxPol; const p = id0 ? (S.data.politiques || []).find(x => x.id === id0) : null; return { ...(p || {}), id: p ? p.id : nextId(S.data.politiques || [], 'POL-', 4), titre: val('gx-pol-t'), date: val('gx-pol-d'), organisme: val('gx-pol-o'), reference: val('gx-pol-r'), effet: val('gx-pol-e'), maj: todayISO }; };
+    ACT.gxPolSave = async () => { const o = lirePol(); if (!o.titre) return toast('Indiquez le titre du texte.', true); try { await GX.ecrireDoc('politiques', o); msg('Texte enregistré : il reste « À CONFIRMER » jusqu’à sa vérification.'); closeDrawer(); } catch (x) { msg('Enregistrement refusé : ' + x.message, true); } };
+    ACT.gxPolPiece = async () => { const o = lirePol(); const sorte = (document.getElementById('gx-s-pol') || {}).value || 'autre'; const r = await ajouterPieces('politiques', o, sorte); if (r) ACT.gxPol({ dataset: { id: r.id } }); };
+    ACT.gxPolValider = async () => { if (GX.role !== 'admin') return msg('Seul l’administrateur vérifie un texte.', true); const o = lirePol(); o.validation = { par: GX.email || '', le: new Date().toISOString() }; try { await GX.ecrireDoc('politiques', o); msg('Texte marqué « Vérifié ».'); ACT.gxPol({ dataset: { id: o.id } }); } catch (x) { msg('Enregistrement refusé : ' + x.message, true); } };
+  }
+
 })();
 
 /* <<< MODULE SOCLE COMMUN GEC-CI <<< */
