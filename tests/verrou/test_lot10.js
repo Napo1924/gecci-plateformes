@@ -218,7 +218,6 @@ async function importer(p) { p.doc.querySelector('#gx-go').click(); for (let i =
   ok(rows.length === 1 && /^PR-HV-CI-\d{6}$/.test(rows[0].id) && rows[0].data.nom === 'KOUADIO' && rows[0].data.exploitation === 'Saigneur' && rows[0].data.engagement === true && rows[0].data.statut === 'Actif', 'Hévéa : producteur codé PR-HV-CI-, champs de la plateforme hévéa reconnus');
   T.go('parcelles'); await sleep(200);
   p.doc.querySelector('[data-act="gxImpParcPalm"]').click(); await sleep(100);
-  if (!rows.length) { console.log(res.join("\n")); console.log(p.doc.querySelector("#gx-step") ? p.doc.querySelector("#gx-step").innerHTML.slice(0, 1500) : "pas d assistant", p.errors, p.toasts); process.exit(1); }
   await choisirFichier(p, Buffer.from(`Producteur;Superficie;Risque de déforestation;Latitude;Longitude\n${rows[0].id};2;élevé;6,1;-5,9\n`, 'utf8'), 'parc.csv');
   await importer(p); p.doc.querySelector('#gx-fin').click(); await sleep(400);
   const ph = (await pd(hg, 'parcelles'))[0];
